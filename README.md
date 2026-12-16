@@ -55,7 +55,7 @@ and k-space, and agreement between fine-grid and direct MRzero encoding.
 - **Verification.** `python simulate.py` simulates a uniform block of every tissue at every
   flip angle. At 5° all tissues must match the equation within 2%. The deviation at higher
   angles is saved to `results/sanity/` as a result: CSF (T2 ≈ 19 × TR) is poorly spoiled.
-- **Sources** for every value are in [REFERENCES.md](REFERENCES.md).
+- **Sources** for every value are in [REFERENCES.md](REFERENCES.md); the full background, design and decisions are in [DOMAIN_KNOWLEDGE.md](DOMAIN_KNOWLEDGE.md).
 
 - The MRzero source anatomy is assigned WM, GM, or CSF by its source T1. The
   resulting labels are scaled to brain_length_mm and sampled on a 0.25 mm grid and assigned the literature
