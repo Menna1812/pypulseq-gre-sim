@@ -3,3 +3,6 @@ matplotlib
 pyyaml
 pytest
 pypulseq>=1.5,<1.6
+scipy
+MRzeroCore>=1.6.1,<1.7
+finufft>=2.5,<3
