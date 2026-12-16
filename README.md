@@ -1,56 +1,64 @@
-# pypulseq-gre-sim
+# PyPulseq spoiled GRE simulation
 
-Medical Imaging course project (Team 16): design a Cartesian spoiled gradient-echo (GRE)
-sequence in [PyPulseq](https://github.com/imr-framework/pypulseq), simulate it with the
-[MRzero](https://mrsources.github.io/MRzero-Core/) Bloch simulator, reconstruct by inverse FFT,
-and compare the results with the analytical spoiled GRE model.
+Medical Imaging course project, Team 16. The pipeline exports a Cartesian spoiled
+GRE sequence from PyPulseq, runs MRzero phase distribution graph (PDG)
+simulations, reconstructs by centered inverse FFT, and compares the images with
+the analytical spoiled GRE model.
 
-- **Scenario 1:** flip-angle sweep (5°–90°) for GM/WM T1 contrast and variable-flip-angle T1 mapping.
-- **Scenario 2:** matrix and FOV sweep for a small-lesion protocol (1, 2, 3 mm lesions).
+## Setup
 
-## Setup (Ubuntu)
+Python 3.12 on Windows or Linux is recommended. A CPU build of PyTorch is sufficient.
 
-```bash
-python3 -m venv ~/mri-env
-source ~/mri-env/bin/activate
-pip install -r requirements.txt
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe run_project.py
 ```
 
-## Layout
-
-| File | Purpose | Status |
-|---|---|---|
-| `config.yaml` | Every parameter (sequence, tissues, lesions, scenarios). Change numbers here only. | done |
-| `analytic.py` | Analytical model: signal equation, Ernst angle, contrast, VFA fit, k-space, scan time, dummy scans, lesion check | done |
-| `tests/` | Checks that the code reproduces the proposal's tables | done |
-| `sequence.py` | Build the spoiled GRE sequence in PyPulseq (block pulse, quadratic RF spoiling, Gx spoiler, dummy TRs), write all 11 `.seq` files plus waveform and k-space plots | done |
-| `simulate.py` | Run MRzero on a `.seq` file and the phantom | next |
-| `recon.py` | Inverse FFT reconstruction and ROI measurements | planned |
-| `scenario1.py`, `scenario2.py` | Run the two studies | planned |
-
-## Usage
-
 ```bash
-python analytic.py        # prints Tables 4–7 and extra checks, saves plots to results/analytic/
-python sequence.py        # writes results/seq/*.seq and results/seq/plots/
-python -m pytest -q       # runs the checks
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+python -m pip install -r requirements.txt
+python run_project.py
 ```
 
-## Design choices
+The first brain run downloads the MRzero anatomy into `results/phantom/`.
+Subsequent runs read the cached file. [MRzero numerical phantom and documentation](https://mrsources.github.io/MRzero-Core/)
 
-- **Readout duration is fixed at 2.56 ms** for every matrix, so the bandwidth scales with N
-  (25 / 50 / 100 kHz for N = 64 / 128 / 256). T2* blur during the readout is then the same for
-  every matrix, and only the resolution changes between the Scenario 2 settings. In a real scanner
-  the higher bandwidth would add noise; the simulation is noise-free.
-- **Dummy TRs** are computed per flip angle from the slowest tissue (CSF), so each file is as long
-  as it needs to be (from 1 dummy at 90° to 109 at 10°).
-- **k = 0 sits exactly on sample N/2** (the readout prephaser is shifted by half a k-space step),
-  which is the convention the FFT reconstruction expects.
+## Run in proposal order
 
-## Open items for the team
+The analytical and sequence code was already implemented. The simulation,
+reconstruction, studies, and report are now runnable.
 
-- **GM/WM T2:** taken from the abstract of Wansapura et al. (1999), which lists GM = 80 ms and
-  WM = 110 ms. GM usually has the *longer* T2, so check the paper's table and fix `config.yaml`
-  if the abstract ordering is wrong.
-- **Lesion values** (`lesions` in `config.yaml`) are provisional: T1 1400 ms, PD 0.75, giving
-  −25% contrast against WM at 45°. Agree on them before Scenario 2 and then leave them fixed.
+| Step | Command | Result |
+| --- | --- | --- |
+| 1. Analytical predictions | `python analytic.py` | Proposal Tables 4–7 and reference curves in `results/analytic/` |
+| 2. Sequence export and timing validation | `python sequence.py` | Eleven unique `.seq` files and waveform and trajectory plots in `results/seq/` |
+| 3. Uniform phantom sanity check | `python simulate.py` | Check the absolute CSF signal and reconstructed image uniformity against the spoiled GRE model |
+| 4. Scenario 1 | `python scenario1.py` | Flip-angle images, WM/GM/CSF signal, WM–GM contrast, and VFA T1 estimates in `results/scenario1/` |
+| 5. Scenario 2 | `python scenario2.py --flip-angle 45` | Protocol images, matched-control difference maps, contrast recovery, scan time, and phase wrap in `results/scenario2/` |
+| 6. Integrated run and report | `python run_project.py` | Runs the pipeline, selects the Scenario 2 angle from Scenario 1, exports the sequences it uses, and writes `results/report.md` |
+
+Use your virtual environment's Python for each command. Run the tests with
+`python -m pytest -q`. The tests cover analytical predictions, PyPulseq timing
+and k-space, and agreement between fine-grid and direct MRzero encoding.
+
+## Modeling choices
+
+- The MRzero source anatomy is assigned WM, GM, or CSF by its source T1. The
+  resulting labels are sampled on a 0.25 mm grid and assigned the literature
+  and assumed tissue values in `config.yaml`. The anatomy retains the detail
+  of the original source grid. Synthetic disks are inserted on the finer grid.
+- WM and GM use T2 values of 80 and 110 ms, respectively, from the parietal WM
+  and frontal GM rows in Table 1. [Wansapura et al., 1999, Table 1](https://onlinelibrary.wiley.com/doi/pdfdirect/10.1002/%28SICI%291522-2586%28199904%299%3A4%3C531%3A%3AAID-JMRI4%3E3.0.CO%3B2-L#page=4)
+- Readout stays at 2.56 ms as the matrix changes. Bandwidth is 25, 50, or
+  100 kHz at matrix sizes 64, 128, or 256. The center readout sample is at kx = 0.
+- MRzero computes the PDG pathway signals from each exported sequence.
+  FINUFFT applies the spatial Fourier encoding of each tissue mask along
+  the pathway trajectories. The simulation uses uniform B0 and B1, zero
+  diffusion, and a single receive coil with uniform sensitivity.
+- Nominal acquisition time excludes dummy pulses. The Scenario 2 protocol
+  criterion uses at least two pixels across the lesion and requires the
+  phase-encode extent to fit within the acquisition FOV.

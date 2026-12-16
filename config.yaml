@@ -18,22 +18,20 @@ sequence:
 
 # Tissue properties at 3 T.
 #   T1 GM/WM: Wansapura et al. 1999 [2] (abstract means).
-#   T2 GM/WM: Wansapura et al. 1999 [2] abstract reports "gray and white matter
-#             ... 80 and 110 ms, respectively". This ordering (WM > GM) is unusual;
-#             TEAM: CHECK the paper's table before final runs. T2 only affects how
-#             imperfect the spoiling is, not the ideal equation.
+#   T2 GM/WM: representative values from Wansapura et al. 1999 [2], Table 1
+#             (frontal GM 110 ms, parietal WM 80 ms).
 #   T1/T2 CSF: Jiang et al. 2023 [3], subarachnoid CSF (4309 ms / 1886 ms).
 #   T2* GM/WM: proposal value (47 ms). PD and CSF T2*: assumed (proposal Table 2).
 tissues:
   WM:
     PD: 0.70
     T1: 832.0
-    T2: 110.0
+    T2: 80.0
     T2s: 47.0
   GM:
     PD: 0.80
     T1: 1331.0
-    T2: 80.0
+    T2: 110.0
     T2s: 47.0
   CSF:
     PD: 1.00
@@ -42,10 +40,10 @@ tissues:
     T2s: 170.0
 
 # Synthetic lesions inserted into WM for Scenario 2.
-# Values are PROVISIONAL: chosen so the lesion is clearly darker than WM at 45 deg
-# (see `python analytic.py`, section "Lesion contrast"). Fix them once, then never change.
+# Fixed across the study. Longer T1 and higher PD than WM.
 lesions:
   diameters_mm: [1.0, 2.0, 3.0]
+  min_separation_mm: 20.0
   PD: 0.75
   T1: 1400.0
   T2: 140.0
@@ -57,13 +55,27 @@ scenario1:
   matrix: 128
 
 scenario2:
-  flip_angle: 45           # confirm after Scenario 1
+  flip_angle: 45           # standalone S2 default; the full run selects from S1
+  resolution_target_px: 2.0
   experiment_A:            # matrix sweep at fixed FOV
     FOV: 240.0
     matrices: [64, 128, 256]
   experiment_B:            # FOV sweep at fixed matrix
     matrix: 128
     FOVs: [180.0, 240.0, 300.0]
+
+phantom:
+  source_url: https://raw.githubusercontent.com/MRsources/MRzero-Core/main/documentation/playground_mr0/numerical_brain_cropped.mat
+  width_mm: 240.0
+  spacing_mm: 0.25
+  roi_min_fraction: 0.90
+
+simulation:
+  max_states: 200
+  min_state_magnitude: 0.00001
+  signal_threshold: 0.001
+  cpu_threads: 4
+  sanity_tolerance: 0.02
 
 # Scanner hardware limits (typical 3 T values, from the PyPulseq GRE example)
 system:
