@@ -22,6 +22,11 @@ sequence:
 #             (frontal GM 110 ms, parietal WM 80 ms).
 #   T1/T2 CSF: Jiang et al. 2023 [3], subarachnoid CSF (4309 ms / 1886 ms).
 #   T2* GM/WM: proposal value (47 ms). PD and CSF T2*: assumed (proposal Table 2).
+#   fat (scalp): T1 404 ms, T2 48 ms, subcutaneous fat at 3 T, Jordan et al. 2013.
+#             T2* assumed: same extra dephasing (1/T2' = 1/T2* - 1/T2) as WM,
+#             giving 34 ms. PD 0.9 assumed. Chemical shift -3.4 ppm (fat vs water).
+# Order matters: labels follow this order. WM, GM, CSF are segmented from the
+# MRzero brain; fat is the scalp layer added around it (see `head` below).
 tissues:
   WM:
     PD: 0.70
@@ -38,6 +43,12 @@ tissues:
     T1: 4300.0
     T2: 1886.0
     T2s: 170.0
+  fat:
+    PD: 0.90
+    T1: 404.0
+    T2: 48.0
+    T2s: 34.0
+    chemical_shift_ppm: -3.4
 
 # Synthetic lesions inserted into WM for Scenario 2.
 # Fixed across the study. Longer T1 and higher PD than WM.
@@ -66,16 +77,25 @@ scenario2:
 
 phantom:
   source_url: https://raw.githubusercontent.com/MRsources/MRzero-Core/main/documentation/playground_mr0/numerical_brain_cropped.mat
-  width_mm: 240.0
+  grid_width_mm: 240.0     # simulation grid (must contain the whole head)
   spacing_mm: 0.25
+  brain_tissues: [WM, GM, CSF]   # tissues segmented from the MRzero brain
+  brain_length_mm: 167.0   # front-to-back brain length the phantom is scaled to
+                           # (average adult brain: 167 mm long, 140 mm wide)
+  head:                    # layers added outward from the brain surface
+    skull_mm: 7.0          # compact bone: no MR signal (frontal vault 7.4-7.8 mm)
+    scalp_mm: 5.0          # skin + subcutaneous fat (forehead 3.4-5.6 mm on 3 T MRI)
+    scalp_tissue: fat
+  chemical_shift: true     # simulate the fat frequency offset (readout shift)
   roi_min_fraction: 0.90
 
 simulation:
   max_states: 200
   min_state_magnitude: 0.00001
   signal_threshold: 0.001
-  cpu_threads: 4
-  sanity_tolerance: 0.02
+  cpu_threads: auto       # "auto" = all cores on this machine, or a number
+  sanity_tolerance: 0.02   # every tissue at the smallest flip angle, where
+                           # spoiling is near-ideal, must match the equation
 
 # Scanner hardware limits (typical 3 T values, from the PyPulseq GRE example)
 system:
@@ -86,6 +106,7 @@ system:
   adc_dead_time: 0.01    # [ms]
 
 physics:
+  B0: 3.0                  # main field [T]
   gamma_bar: 42577478.518  # gyromagnetic ratio / 2pi for 1H [Hz/T]
 
 output:

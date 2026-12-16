@@ -8,7 +8,9 @@ import analytic as A
 import scenario1
 import scenario2
 from phantom import load_brain
-from simulate import sanity_check
+import numpy as np
+
+from simulate import off_resonance_hz, sanity_check
 
 
 def _report(path, cfg, sanity, first, second, brain):
@@ -26,12 +28,13 @@ def _report(path, cfg, sanity, first, second, brain):
         f"MRzero numerical phantom and uses the configured 3 T tissue values on a "
         f"{brain.labels.shape[0]} × {brain.labels.shape[1]} grid at {brain.spacing_mm:g} mm.",
         "",
-        "## Uniform-phantom verification",
+        "## Head phantom",
         "",
-        f"At {sanity['angle_deg']:g}° and after {sanity['dummies']} dummy repetitions, "
-        f"the mean CSF signal was {sanity['simulated']:.5f} versus the predicted "
-        f"{sanity['analytical']:.5f}. Absolute relative error was {sanity['relative_error']:.2%} "
-        f"and image nonuniformity was {sanity['nonuniformity']:.2%}.",
+        *_head_lines(cfg, brain),
+        "",
+        "## Uniform-phantom verification and imperfect spoiling",
+        "",
+        *_sanity_lines(cfg, sanity),
         "",
         "## Scenario 1 and hypothesis H1",
         "",
@@ -54,7 +57,9 @@ def _report(path, cfg, sanity, first, second, brain):
         "",
         f"The largest absolute ROI signal error across all angles and tissues was "
         f"{first['max_signal_error']:.1%}. The VFA errors report how closely each tissue "
-        "followed the ideal spoiled-GRE model.",
+        "followed the ideal spoiled-GRE model. Tissues with long T2 (CSF) deviate most, for "
+        "the spoiling reason given in the verification section above: their signal sits "
+        "above the equation at large flip angles, which flattens the VFA line and biases T1.",
         "",
         "[Signal curves](scenario1/signal_vs_flip.png) · "
         "[Contrast curves](scenario1/wm_gm_contrast.png) · "
@@ -65,7 +70,12 @@ def _report(path, cfg, sanity, first, second, brain):
         "",
         f"The sweep used {second['angle_deg']:g}°, selected from Scenario 1. "
         f"The predicted WM-relative contrast of a pure lesion was {second['true_contrast']:+.1%}. "
-        "Recovery divides the measured lesion-to-local-WM contrast by that prediction.",
+        "Recovery divides the measured lesion contrast by that prediction. It is measured "
+        "against a matched control: the same protocol simulated without lesions, so local "
+        "anatomy and ringing around the lesion cancel. (The lesion-versus-surrounding-ring "
+        "measure is kept in lesion_recovery.csv; it is biased by neighbouring structures at "
+        "coarse resolution.) For lesions about one pixel across, recovery also depends on "
+        "where the lesion falls on the pixel grid, so neighbouring sizes can come out close.",
         "",
         "| Experiment | FOV (mm) | Matrix | Pixel (mm) | Nominal time (s) | Phase wrap | "
         + " | ".join(f"{d:g} mm recovery" for d in cfg["lesions"]["diameters_mm"]) + " |",
@@ -77,7 +87,7 @@ def _report(path, cfg, sanity, first, second, brain):
         grouped.setdefault((row["fov_mm"], row["matrix"]), {})[row["lesion_mm"]] = row
     for row in second["protocols"]:
         recovery = grouped[(row["fov_mm"], row["matrix"])]
-        rates = " | ".join(f"{recovery[d]['contrast_recovery']:.0%}"
+        rates = " | ".join(f"{recovery[d]['paired_contrast_recovery']:.0%}"
                            for d in cfg["lesions"]["diameters_mm"])
         lines.append(f"| {row['experiment']} | {row['fov_mm']:g} | {row['matrix']}² | "
                      f"{row['pixel_mm']:.3f} | {row['scan_s']:.1f} | "
@@ -99,7 +109,10 @@ def _report(path, cfg, sanity, first, second, brain):
         f"{low_recovery['paired_contrast_recovery']:.0%} to "
         f"{high_recovery['paired_contrast_recovery']:.0%}.",
         "",
-        f"Object support along phase encoding spans {lo:.2f} to {hi:.2f} mm. "
+        f"Object support along phase encoding spans {lo:.2f} to {hi:.2f} mm "
+        f"({hi - lo:.0f} mm, set by the scalp, not the brain). "
+        f"Any FOV below {hi - lo:.0f} mm folds the scalp back over the brain; the brain alone "
+        f"({cfg['phantom']['brain_length_mm']:g} mm) would fit at 180 mm. "
         "The phase-wrap check compares this interval with each centered FOV. "
         "Nominal scan times exclude dummy repetitions.",
         "",
@@ -125,12 +138,73 @@ def _report(path, cfg, sanity, first, second, brain):
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
+def _head_lines(cfg, brain):
+    head = cfg["phantom"]["head"]
+    fat = cfg["tissues"][head["scalp_tissue"]]
+    lo, hi = brain.phase_support()
+    seq = cfg["sequence"]
+    shift_hz = off_resonance_hz(fat, cfg)
+    shift_px = shift_hz * seq["readout_duration"] * 1e-3
+    lines = [
+        f"The MRzero brain is scaled to {cfg['phantom']['brain_length_mm']:g} mm front to back "
+        f"(average adult brain). A {head['skull_mm']:g} mm signal-free skull and a "
+        f"{head['scalp_mm']:g} mm fat scalp (T1 {fat['T1']:g} ms, T2 {fat['T2']:g} ms) are added "
+        f"outward from the brain surface, giving a head {hi - lo:.0f} mm long. "
+        "References for every value are in REFERENCES.md.",
+    ]
+    if shift_hz:
+        lines += [
+            "",
+            f"Fat precesses {abs(fat['chemical_shift_ppm']):g} ppm below water "
+            f"({shift_hz:+.0f} Hz at {cfg['physics']['B0']:g} T). Because the readout "
+            f"duration is fixed at {seq['readout_duration']:g} ms, the scalp is displaced by "
+            f"{shift_px:+.2f} pixels along the readout at every matrix size "
+            "(chemical shift artefact); there is no shift along phase encoding.",
+        ]
+    return lines
+
+
+def _sanity_lines(cfg, sanity):
+    seq = cfg["sequence"]
+    lines = [
+        f"Uniform blocks of each tissue were simulated at every flip angle. At "
+        f"{sanity['angle_deg']:g}°, where spoiling is near-ideal, every tissue matched the "
+        f"equation within {sanity['tolerance']:.0%} (largest error "
+        f"{sanity['max_low_angle_error']:.2%}), which validates the signal scaling of the "
+        "pipeline.",
+        "",
+        "| Tissue | T2 (ms) | T2 / TR | Largest deviation | at |",
+        "| --- | ---: | ---: | ---: | ---: |",
+    ]
+    for name, r in sanity["worst"].items():
+        lines.append(f"| {name} | {r['T2_ms']:g} | {r['T2_over_TR']:.1f} | "
+                     f"{r['deviation']:+.1%} | {r['flip_deg']:g}° |")
+    csf = sanity["worst"].get("CSF")
+    if csf:
+        lines += [
+            "",
+            "The equation assumes all transverse magnetization is destroyed before the next "
+            f"pulse. With TR = {seq['TR']:g} ms, CSF keeps "
+            f"{100 * np.exp(-seq['TR'] / cfg['tissues']['CSF']['T2']):.0f}% of it per TR "
+            f"(T2 = {cfg['tissues']['CSF']['T2']:g} ms), so it survives many repetitions and "
+            f"{seq['rf_spoil_increment']:g}° RF spoiling only partly cancels the echoes it "
+            f"forms. The CSF signal therefore departs from the equation, up to "
+            f"{csf['deviation']:+.0%} at {csf['flip_deg']:g}°, while short-T2 tissues stay "
+            "close. The deviation grows with flip angle because larger pulses convert more of "
+            "the surviving transverse magnetization back into signal.",
+        ]
+    lines += ["", "[Deviation from the equation by tissue and flip angle]"
+              "(sanity/spoiling_deviation.png) · [table](sanity/spoiling_deviation.csv)"]
+    return lines
+
+
 def main(cfg: dict) -> None:
     print("1. Analytical predictions", flush=True)
     A.main(cfg)
     print("\n2. PyPulseq and uniform-phantom verification", flush=True)
     sanity = sanity_check(cfg)
-    print(f"Uniform CSF signal error {sanity['relative_error']:.2%}", flush=True)
+    print(f"Low-angle check passed (largest error {sanity['max_low_angle_error']:.2%})",
+          flush=True)
     brain = load_brain(cfg)
     print("\n3. Scenario 1 flip-angle sweep", flush=True)
     first = scenario1.main(cfg, brain)

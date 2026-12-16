@@ -36,7 +36,7 @@ reconstruction, studies, and report are now runnable.
 | --- | --- | --- |
 | 1. Analytical predictions | `python analytic.py` | Proposal Tables 4–7 and reference curves in `results/analytic/` |
 | 2. Sequence export and timing validation | `python sequence.py` | Eleven unique `.seq` files and waveform and trajectory plots in `results/seq/` |
-| 3. Uniform phantom sanity check | `python simulate.py` | Check the absolute CSF signal and reconstructed image uniformity against the spoiled GRE model |
+| 3. Uniform phantom check | `python simulate.py` | Every tissue at every flip angle against the equation; spoiling deviation table and plot in `results/sanity/` |
 | 4. Scenario 1 | `python scenario1.py` | Flip-angle images, WM/GM/CSF signal, WM–GM contrast, and VFA T1 estimates in `results/scenario1/` |
 | 5. Scenario 2 | `python scenario2.py --flip-angle 45` | Protocol images, matched-control difference maps, contrast recovery, scan time, and phase wrap in `results/scenario2/` |
 | 6. Integrated run and report | `python run_project.py` | Runs the pipeline, selects the Scenario 2 angle from Scenario 1, exports the sequences it uses, and writes `results/report.md` |
@@ -47,8 +47,18 @@ and k-space, and agreement between fine-grid and direct MRzero encoding.
 
 ## Modeling choices
 
+- **Head phantom.** The MRzero brain is scaled to 167 mm front to back (average adult brain),
+  then a 7 mm signal-free skull and a 5 mm fat scalp are added, giving a 191 mm head. FOV 180
+  therefore folds the scalp over the brain, as on a real scanner. Fat is simulated at −434 Hz
+  (−3.4 ppm), which shifts the scalp about 1.1 pixels along the readout (chemical shift);
+  set `phantom.chemical_shift: false` to turn it off.
+- **Verification.** `python simulate.py` simulates a uniform block of every tissue at every
+  flip angle. At 5° all tissues must match the equation within 2%. The deviation at higher
+  angles is saved to `results/sanity/` as a result: CSF (T2 ≈ 19 × TR) is poorly spoiled.
+- **Sources** for every value are in [REFERENCES.md](REFERENCES.md).
+
 - The MRzero source anatomy is assigned WM, GM, or CSF by its source T1. The
-  resulting labels are sampled on a 0.25 mm grid and assigned the literature
+  resulting labels are scaled to brain_length_mm and sampled on a 0.25 mm grid and assigned the literature
   and assumed tissue values in `config.yaml`. The anatomy retains the detail
   of the original source grid. Synthetic disks are inserted on the finer grid.
 - WM and GM use T2 values of 80 and 110 ms, respectively, from the parietal WM

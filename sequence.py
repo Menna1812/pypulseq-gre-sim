@@ -32,7 +32,7 @@ def make_system(cfg: dict) -> pp.Opts:
         rf_dead_time=s["rf_dead_time"] * 1e-3,
         adc_dead_time=s["adc_dead_time"] * 1e-3,
         gamma=cfg["physics"]["gamma_bar"],
-        B0=3.0,
+        B0=cfg["physics"]["B0"],
     )
 
 

@@ -136,13 +136,19 @@ def _plots(out, panels, lesions):
                                       vmin=20 * np.log10(floor), vmax=0)
         delta_handle = axes[2, col].imshow(difference, origin="lower", extent=extent,
                                           cmap="RdBu_r", vmin=-difference_max, vmax=difference_max)
+        # Crop to the lesions: at full FOV they are only a few pixels wide.
+        xs, ys = [l.x_mm for l in lesions], [l.y_mm for l in lesions]
+        pad = 8.0
+        axes[2, col].set(xlim=(min(xs) - pad, max(xs) + pad), ylim=(min(ys) - pad, max(ys) + pad))
         for lesion in lesions:
-            axes[2, col].plot(lesion.x_mm, lesion.y_mm, "+", color="black", markersize=5)
+            axes[2, col].annotate(f"{lesion.diameter_mm:g} mm", (lesion.x_mm, lesion.y_mm),
+                                  xytext=(0, -lesion.diameter_mm - 9), textcoords="offset points",
+                                  ha="center", fontsize=6)
         for ax in axes[:, col]:
             ax.set_xticks([])
             ax.set_yticks([])
     for row, handle, label in zip(axes, (image_handle, k_handle, delta_handle),
-                                  ("Magnitude (a.u.)", "K-space (dB)", "Lesion − control (a.u.)")):
+                                  ("Magnitude (a.u.)", "K-space (dB)", "Lesion − control, cropped (a.u.)")):
         fig.colorbar(handle, ax=row, shrink=0.72, label=label)
     fig.savefig(out / "protocol_images.png", dpi=150)
     plt.close(fig)
