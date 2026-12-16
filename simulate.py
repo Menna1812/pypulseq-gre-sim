@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 
 import numpy as np
@@ -17,6 +18,22 @@ def t2dash_seconds(tissue: dict) -> float:
     if rate < 0:
         raise ValueError("T2* must be less than or equal to T2")
     return 1e-3 / rate if rate else np.inf
+
+
+def cpu_threads(cfg: dict) -> int:
+    """Threads for PyTorch and FINUFFT: "auto" means every core of this machine."""
+    value = cfg["simulation"]["cpu_threads"]
+    if value == "auto":
+        return os.cpu_count() or 1
+    return int(value)
+
+
+def off_resonance_hz(tissue: dict, cfg: dict) -> float:
+    """Frequency offset of a tissue in Hz (fat: chemical shift x Larmor frequency)."""
+    if not cfg["phantom"].get("chemical_shift", True):
+        return 0.0
+    larmor = cfg["physics"]["gamma_bar"] * cfg["physics"]["B0"]
+    return tissue.get("chemical_shift_ppm", 0.0) * 1e-6 * larmor
 
 
 def export_sequence(cfg: dict, angle: float, fov_mm: float, matrix: int,
@@ -37,7 +54,7 @@ def _import_cartesian(path: Path, fov_mm: float, matrix: int, cfg: dict):
     import torch
 
     settings = cfg["simulation"]
-    torch.set_num_threads(settings["cpu_threads"])
+    torch.set_num_threads(cpu_threads(cfg))
     seq = mr0.Sequence.import_file(str(path))
     expected = (np.arange(matrix) - matrix // 2) / (fov_mm * 1e-3)
     trajectory = seq.get_kspace().numpy()
@@ -106,7 +123,7 @@ def _encode_tissue(seq, tissue, mask, spacing_mm, matrix, cfg):
     data = mr0.CustomVoxelPhantom(
         [[0.0, 0.0, 0.0]], PD=tissue["PD"], T1=tissue["T1"] * 1e-3,
         T2=tissue["T2"] * 1e-3, T2dash=t2dash_seconds(tissue),
-        D=0.0, voxel_size=0.0, voxel_shape="box",
+        D=0.0, B0=off_resonance_hz(tissue, cfg), voxel_size=0.0, voxel_shape="box",
     ).build()
     graph = _graph(seq, data, cfg)
     threshold = cfg["simulation"]["signal_threshold"]
@@ -141,7 +158,7 @@ def _encode_tissue(seq, tissue, mask, spacing_mm, matrix, cfg):
         np.ascontiguousarray(2 * np.pi * k_cells[:, 1]),
         np.ascontiguousarray(2 * np.pi * k_cells[:, 0]),
         mask.astype(np.complex128),
-        isign=-1, eps=1e-8, nthreads=cfg["simulation"]["cpu_threads"],
+        isign=-1, eps=1e-8, nthreads=cpu_threads(cfg),
     )
     box_dephasing = np.prod(np.sinc(k_cells), axis=1)
     contributions = encoding * np.concatenate(magnetizations) * box_dephasing
@@ -150,35 +167,94 @@ def _encode_tissue(seq, tissue, mask, spacing_mm, matrix, cfg):
     return signal
 
 
-def sanity_check(cfg: dict) -> dict:
-    """Verify absolute signal and image uniformity on a uniform CSF phantom."""
+def uniform_tissue_signal(cfg: dict, tissue: dict, angle: float, fov: float,
+                          matrix: int) -> float:
+    """Mean image signal of a uniform block of one tissue filling the FOV."""
     import MRzeroCore as mr0
 
-    scenario = cfg["scenario1"]
-    angle = min(scenario["flip_angles"])
-    fov, matrix = scenario["FOV"], scenario["matrix"]
-    tissue = cfg["tissues"]["CSF"]
     size_m = fov * 1e-3
     phantom = mr0.CustomVoxelPhantom(
         [[0.0, 0.0, 0.0]], PD=tissue["PD"], T1=tissue["T1"] * 1e-3,
         T2=tissue["T2"] * 1e-3, T2dash=t2dash_seconds(tissue), D=0.0,
+        B0=off_resonance_hz(tissue, cfg),
         voxel_size=[size_m, size_m, 1e-3], voxel_shape="box",
     )
     sequence_path = export_sequence(cfg, angle, fov, matrix)
     kspace = simulate_cartesian(sequence_path, phantom, fov**2, fov, matrix, cfg)
     image = np.abs(reconstruct(kspace))
+    return float(image.mean()), float(image.std() / image.mean())
+
+
+def sanity_check(cfg: dict) -> dict:
+    """Uniform phantom of every tissue at every Scenario 1 flip angle.
+
+    Correctness check (pass/fail): at the smallest flip angle spoiling is
+    near-ideal, so every tissue must match the equation within the tolerance
+    and the image must be uniform. That proves the pipeline's signal scaling.
+
+    Spoiling table (a result, not pass/fail): the deviation from the ideal
+    equation at every angle. It grows with flip angle and with T2/TR.
+    """
+    scenario = cfg["scenario1"]
+    angles = sorted(set(scenario["flip_angles"]))
+    fov, matrix = scenario["FOV"], scenario["matrix"]
     seq = cfg["sequence"]
-    expected = A.tissue_signal(tissue, angle, seq["TR"], seq["TE"])
-    mean = float(image.mean())
-    error = abs(mean / expected - 1)
-    nonuniformity = float(image.std() / mean)
     tolerance = cfg["simulation"]["sanity_tolerance"]
-    if max(error, nonuniformity) > tolerance:
-        raise RuntimeError(f"Uniform CSF check failed: signal error {error:.2%}, "
-                           f"image nonuniformity {nonuniformity:.2%}")
-    return dict(angle_deg=angle, dummies=S.default_dummies(cfg, angle),
-                analytical=float(expected), simulated=mean, relative_error=float(error),
-                nonuniformity=nonuniformity)
+    rows, failures = [], []
+    for name, tissue in cfg["tissues"].items():
+        for angle in angles:
+            mean, nonuniformity = uniform_tissue_signal(cfg, tissue, angle, fov, matrix)
+            expected = float(A.tissue_signal(tissue, angle, seq["TR"], seq["TE"]))
+            deviation = mean / expected - 1
+            rows.append(dict(tissue=name, flip_deg=angle, T2_ms=tissue["T2"],
+                             T2_over_TR=tissue["T2"] / seq["TR"], analytical=expected,
+                             simulated=mean, deviation=deviation,
+                             nonuniformity=nonuniformity))
+            if angle == angles[0] and max(abs(deviation), nonuniformity) > tolerance:
+                failures.append(f"{name}: deviation {deviation:+.2%}, "
+                                f"nonuniformity {nonuniformity:.2%}")
+    out = Path(cfg["output"]["dir"]) / "sanity"
+    out.mkdir(parents=True, exist_ok=True)
+    _write_rows(out / "spoiling_deviation.csv", rows)
+    _plot_deviation(out / "spoiling_deviation.png", rows, cfg)
+    if failures:
+        raise RuntimeError(f"Uniform-phantom check failed at {angles[0]:g} deg: "
+                           + "; ".join(failures))
+    low = [r for r in rows if r["flip_deg"] == angles[0]]
+    worst = {name: max((r for r in rows if r["tissue"] == name),
+                       key=lambda r: abs(r["deviation"])) for name in cfg["tissues"]}
+    return dict(angle_deg=angles[0], dummies=S.default_dummies(cfg, angles[0]),
+                tolerance=tolerance,
+                max_low_angle_error=max(abs(r["deviation"]) for r in low),
+                rows=rows, worst=worst)
+
+
+def _write_rows(path: Path, rows: list[dict]):
+    import csv
+    with path.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def _plot_deviation(path: Path, rows: list[dict], cfg: dict):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(6, 4))
+    for name in cfg["tissues"]:
+        r = [x for x in rows if x["tissue"] == name]
+        ax.plot([x["flip_deg"] for x in r], [100 * x["deviation"] for x in r], "o-",
+                label=f'{name} (T2 = {r[0]["T2_ms"]:g} ms)')
+    ax.axhline(0, color="0.6", lw=0.8)
+    ax.set_xlabel("Flip angle (deg)")
+    ax.set_ylabel("Simulated vs ideal equation (%)")
+    ax.set_title("Imperfect RF spoiling: uniform phantom of each tissue")
+    ax.legend(frameon=False)
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
 
 
 if __name__ == "__main__":
@@ -186,7 +262,7 @@ if __name__ == "__main__":
     parser.add_argument("--config", type=Path, default=A.CONFIG_PATH)
     args = parser.parse_args()
     result = sanity_check(A.load_config(args.config))
-    print(f"Uniform CSF at {result['angle_deg']:g} deg after {result['dummies']} dummies: "
-          f"simulation {result['simulated']:.6f}, theory {result['analytical']:.6f}, "
-          f"error {result['relative_error']:.2%}, "
-          f"image nonuniformity {result['nonuniformity']:.2%}")
+    print(f"All tissues match the equation within {result['tolerance']:.0%} at "
+          f"{result['angle_deg']:g} deg (largest error {result['max_low_angle_error']:.2%}).")
+    for name, r in result["worst"].items():
+        print(f"  {name:4s} largest spoiling deviation {r['deviation']:+.1%} at {r['flip_deg']:g} deg")

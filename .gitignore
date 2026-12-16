@@ -5,5 +5,7 @@ __pycache__/
 venv/
 .ipynb_checkpoints/
 
-# generated outputs (regenerate with the scripts)
-results/
+# generated outputs: results are committed for the report and presentation,
+# except the downloaded phantom (fetched automatically) and large raw arrays
+results/phantom/
+results/**/*.npz

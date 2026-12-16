@@ -9,7 +9,7 @@ from shutil import copyfileobj
 
 import numpy as np
 from scipy.io import loadmat
-from scipy.ndimage import distance_transform_edt, map_coordinates
+from scipy.ndimage import binary_fill_holes, distance_transform_edt, map_coordinates
 
 from recon import coordinates
 
@@ -58,19 +58,28 @@ def _phantom_file(cfg: dict) -> Path:
 
 
 def load_brain(cfg: dict) -> Brain:
-    """Segment the MRzero source by T1, then assign the configured 3 T values."""
+    """Build the head phantom: MRzero brain at realistic size, plus skull and scalp.
+
+    1. Segment the MRzero source brain into the `brain_tissues` by nearest T1,
+       then use the configured 3 T values (not the source's) for each tissue.
+    2. Scale it so its front-to-back (phase-encode, y) length is `brain_length_mm`.
+    3. Add a signal-free skull layer and a fat scalp layer outward from the brain.
+    """
+    settings = cfg["phantom"]
     maps = loadmat(_phantom_file(cfg))["cropped_brain"].transpose(1, 0, 2)
     pd, source_t1 = maps[..., 0], maps[..., 1] * 1e3
     tissues = cfg["tissues"]
-    t1 = np.array([tissue["T1"] for tissue in tissues.values()])
-    source_labels = (np.argmin(np.abs(source_t1[..., None] - t1), axis=-1) + 1).astype(np.uint8)
+    names = list(tissues)
+    brain_names = settings["brain_tissues"]
+    t1 = np.array([tissues[name]["T1"] for name in brain_names])
+    nearest = np.argmin(np.abs(source_t1[..., None] - t1), axis=-1)
+    source_labels = np.array([names.index(n) + 1 for n in brain_names], np.uint8)[nearest]
     source_labels[pd <= 0] = 0
 
-    settings = cfg["phantom"]
-    width, spacing = settings["width_mm"], settings["spacing_mm"]
+    width, spacing = settings["grid_width_mm"], settings["spacing_mm"]
     size = round(width / spacing)
     if not np.isclose(size * spacing, width):
-        raise ValueError("Phantom width must be an integer multiple of grid spacing")
+        raise ValueError("Phantom grid width must be an integer multiple of grid spacing")
     largest_matrix = max(cfg["scenario1"]["matrix"], cfg["scenario2"]["experiment_B"]["matrix"],
                          *cfg["scenario2"]["experiment_A"]["matrices"])
     finest_pixel = min(cfg["scenario1"]["FOV"] / cfg["scenario1"]["matrix"],
@@ -82,13 +91,32 @@ def load_brain(cfg: dict) -> Brain:
             or spacing > min(cfg["lesions"]["diameters_mm"]) / 4):
         raise ValueError("Phantom grid must exceed the acquisition resolution and sample "
                          "the smallest lesion with at least four cells across")
+
+    # Scale: the brain's extent along y (rows) becomes brain_length_mm.
+    rows = np.flatnonzero(np.any(source_labels, axis=1))
+    native_spacing = settings["brain_length_mm"] / (rows[-1] - rows[0] + 1)
+    centre_row = (rows[0] + rows[-1]) / 2
+    cols = np.flatnonzero(np.any(source_labels, axis=0))
+    centre_col = (cols[0] + cols[-1]) / 2
     axis = coordinates(size, width)
-    native_spacing = width / max(source_labels.shape)
-    y = axis / native_spacing + (source_labels.shape[0] - 1) / 2
-    x = axis / native_spacing + (source_labels.shape[1] - 1) / 2
+    y = axis / native_spacing + centre_row
+    x = axis / native_spacing + centre_col
     iy, ix = np.meshgrid(y, x, indexing="ij")
     labels = map_coordinates(source_labels, [iy, ix], order=0, mode="grid-constant")
+    labels = add_head_layers(labels, spacing, cfg)
     return Brain(labels, axis, spacing, tissues)
+
+
+def add_head_layers(labels: np.ndarray, spacing_mm: float, cfg: dict) -> np.ndarray:
+    """Skull (no signal, label 0) then scalp, measured outward from the brain surface."""
+    head = cfg["phantom"]["head"]
+    brain = binary_fill_holes(labels > 0)
+    outside = distance_transform_edt(~brain, sampling=spacing_mm)
+    skull, scalp = head["skull_mm"], head["scalp_mm"]
+    scalp_label = list(cfg["tissues"]).index(head["scalp_tissue"]) + 1
+    out = labels.copy()
+    out[(outside > skull) & (outside <= skull + scalp)] = scalp_label
+    return out
 
 
 def insert_lesions(brain: Brain, cfg: dict) -> Brain:
