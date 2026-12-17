@@ -19,14 +19,21 @@ def reconstruct(kspace: np.ndarray) -> np.ndarray:
 
 
 def tissue_weights(labels: np.ndarray, footprint: np.ndarray, fov_mm: float,
-                   matrix: int) -> np.ndarray:
-    """Fraction of each image pixel covered by a fine-grid binary mask."""
+                   matrix: int, shift_x_mm: float = 0.0) -> np.ndarray:
+    """Fraction of each image pixel covered by a fine-grid binary mask.
+
+    `shift_x_mm` moves the mask along the readout (x, columns) first: use it for a
+    tissue the scanner displaces, such as fat by its chemical shift.
+    """
     image_axis = coordinates(matrix, fov_mm)
     pixel_mm = fov_mm / matrix
     spacing = footprint[1] - footprint[0]
-    distance = np.abs(image_axis[:, None] - footprint[None, :])
-    overlap = np.clip((pixel_mm + spacing) / 2 - distance, 0, min(spacing, pixel_mm))
-    return (overlap @ labels @ overlap.T) / pixel_mm**2
+
+    def overlap(offset):
+        distance = np.abs(image_axis[:, None] - (footprint[None, :] + offset))
+        return np.clip((pixel_mm + spacing) / 2 - distance, 0, min(spacing, pixel_mm))
+
+    return (overlap(0.0) @ labels @ overlap(shift_x_mm).T) / pixel_mm**2
 
 
 def mean_roi(image: np.ndarray, weights: np.ndarray) -> float:

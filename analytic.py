@@ -18,8 +18,21 @@ CONFIG_PATH = Path(__file__).with_name("config.yaml")
 
 
 def load_config(path: str | Path = CONFIG_PATH) -> dict:
-    with open(path) as f:
-        return yaml.safe_load(f)
+    """Load a config. A file with `base_config: <path>` overrides that base file's keys."""
+    path = Path(path).resolve()
+    cfg = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if "base_config" not in cfg:
+        return cfg
+    base = yaml.safe_load((path.parent / cfg.pop("base_config")).read_text(encoding="utf-8"))
+    return _merge_config(base, cfg)
+
+
+def _merge_config(base: dict, overrides: dict) -> dict:
+    merged = dict(base)
+    for key, value in overrides.items():
+        old = base.get(key)
+        merged[key] = _merge_config(old, value) if isinstance(old, dict) and isinstance(value, dict) else value
+    return merged
 
 
 # ---------------------------------------------------------------------------
@@ -115,9 +128,16 @@ def kspace_params(FOV_mm, N):
 # ---------------------------------------------------------------------------
 # 2.6 Scan time
 # ---------------------------------------------------------------------------
+def validate_nex(value) -> int:
+    """NEX must be a positive integer (number of complete Cartesian passes)."""
+    if isinstance(value, bool) or not float(value).is_integer() or int(value) < 1:
+        raise ValueError("NEX must be a positive integer")
+    return int(value)
+
+
 def scan_time(TR_ms, N_pe, NEX=1):
     """Nominal acquisition time [s] = TR * N_PE * NEX (dummy scans excluded)."""
-    return TR_ms * N_pe * NEX / 1000.0
+    return TR_ms * N_pe * validate_nex(NEX) / 1000.0
 
 
 # ---------------------------------------------------------------------------
@@ -156,6 +176,15 @@ def dummy_scans(T1, alpha_deg, TR, tol=0.01):
     if dev0 <= tol:
         return 0
     return int(math.ceil(math.log(tol / dev0) / math.log(q)))
+
+
+def transverse_dummies(T2, TR, tol=1e-4):
+    """TRs for leftover transverse magnetization to decay below `tol`: e^(-n TR/T2) < tol.
+
+    RF spoiling scrambles but does not remove the transverse pathways; they
+    die out with T2. For CSF (T2 = 1886 ms, TR = 100 ms) this is 174 TRs.
+    """
+    return int(math.ceil(math.log(1.0 / tol) * T2 / TR))
 
 
 # ---------------------------------------------------------------------------

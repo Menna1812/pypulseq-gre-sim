@@ -7,7 +7,7 @@ from pathlib import Path
 import analytic as A
 import scenario1
 import scenario2
-from phantom import load_brain
+from phantom import load_brain, resolve_config
 import numpy as np
 
 from simulate import off_resonance_hz, sanity_check
@@ -186,19 +186,32 @@ def _sanity_lines(cfg, sanity):
             "The equation assumes all transverse magnetization is destroyed before the next "
             f"pulse. With TR = {seq['TR']:g} ms, CSF keeps "
             f"{100 * np.exp(-seq['TR'] / cfg['tissues']['CSF']['T2']):.0f}% of it per TR "
-            f"(T2 = {cfg['tissues']['CSF']['T2']:g} ms), so it survives many repetitions and "
-            f"{seq['rf_spoil_increment']:g}° RF spoiling only partly cancels the echoes it "
-            f"forms. The CSF signal therefore departs from the equation, up to "
-            f"{csf['deviation']:+.0%} at {csf['flip_deg']:g}°, while short-T2 tissues stay "
-            "close. The deviation grows with flip angle because larger pulses convert more of "
-            "the surviving transverse magnetization back into signal.",
+            f"(T2 = {cfg['tissues']['CSF']['T2']:g} ms). Every scan first plays "
+            f"{sanity['dummies']} warm-up pulses, enough for that leftover to decay to "
+            f"{seq.get('transverse_dummy_tolerance', 0):g} of its size, so these numbers are "
+            "settled steady-state values. What remains is imperfect spoiling: "
+            f"{seq['rf_spoil_increment']:g}° RF spoiling only partly cancels the echoes that the "
+            f"long-lived leftover forms, so the CSF signal departs from the equation, up to "
+            f"{csf['deviation']:+.0%} at {csf['flip_deg']:g}°, while short-T2 tissues stay close. "
+            "Without the transverse warm-up the deviation looked far larger at 90°; see "
+            "verification/VERIFICATION.md.",
         ]
     lines += ["", "[Deviation from the equation by tissue and flip angle]"
               "(sanity/spoiling_deviation.png) · [table](sanity/spoiling_deviation.csv)"]
     return lines
 
 
+def _write_resolved_config(cfg: dict) -> None:
+    """Save the exact settings this run used, next to its results."""
+    import yaml
+    out = Path(cfg["output"]["dir"])
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "config_used.yaml").write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
+
+
 def main(cfg: dict) -> None:
+    cfg = resolve_config(cfg)   # native mode: MRzero's own tissue values everywhere
+    _write_resolved_config(cfg)
     print("1. Analytical predictions", flush=True)
     A.main(cfg)
     print("\n2. PyPulseq and uniform-phantom verification", flush=True)

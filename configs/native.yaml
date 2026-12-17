@@ -1,0 +1,7 @@
+# MRzero brain with the phantom's own WM/GM/CSF values (proposal section 3.1).
+# Run: python run_project.py --config configs/native.yaml
+base_config: ../config.yaml
+phantom:
+  properties: native
+output:
+  dir: results_native

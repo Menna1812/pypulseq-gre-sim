@@ -14,7 +14,11 @@ sequence:
   rf_spoil_increment: 117.0    # quadratic RF spoiling increment [deg]
   rf_pulse: block              # hard pulse, no slice selection
   NEX: 1                       # averages (noise-free simulation)
-  dummy_tolerance: 0.01        # dummies run until transient < 1% of steady state
+  dummy_tolerance: 0.01        # longitudinal transient < 1% of steady state
+  transverse_dummy_tolerance: 1.0e-4  # leftover transverse magnetization must also
+                               # decay: e^(-n TR / T2max) < tol, i.e. n >= ln(1/tol) T2max/TR
+                               # (174 TRs for CSF). The steady-state sweep shows the
+                               # longitudinal rule alone leaves CSF up to +105% off at 90 deg.
 
 # Tissue properties at 3 T.
 #   T1 GM/WM: Wansapura et al. 1999 [2] (abstract means).
@@ -76,6 +80,12 @@ scenario2:
     FOVs: [180.0, 240.0, 300.0]
 
 phantom:
+  kind: mrzero             # mrzero (MRzero brain slice) or shepp_logan (geometric head)
+  properties: table2       # table2: tissue values above; native: MRzero file's own
+                           # WM/GM/CSF values (proposal 3.1), predictions use them too
+  native_t2prime_ms: 30.0  # assumed T2' for native T2* (MRzero loader default, 0.03 s);
+                           # the MRzero file holds no T2* channel
+  fallback: shepp_logan    # if the MRzero file cannot be read, use the Shepp-Logan head
   source_url: https://raw.githubusercontent.com/MRsources/MRzero-Core/main/documentation/playground_mr0/numerical_brain_cropped.mat
   grid_width_mm: 240.0     # simulation grid (must contain the whole head)
   spacing_mm: 0.25
