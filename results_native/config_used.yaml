@@ -1,0 +1,109 @@
+sequence:
+  type: cartesian_spoiled_gre
+  TR: 100.0
+  TE: 10.0
+  readout_duration: 2.56
+  rf_duration: 0.5
+  rf_spoil_increment: 117.0
+  rf_pulse: block
+  NEX: 1
+  dummy_tolerance: 0.01
+  transverse_dummy_tolerance: 0.0001
+tissues:
+  WM:
+    PD: 0.7058
+    T1: 842.5
+    T2: 73.6
+    T2s: 21.3
+  GM:
+    PD: 0.7937
+    T1: 1477.4
+    T2: 93.3
+    T2s: 22.7
+  CSF:
+    PD: 0.9339
+    T1: 3804.4
+    T2: 549.7
+    T2s: 28.4
+  fat:
+    PD: 0.9
+    T1: 404.0
+    T2: 48.0
+    T2s: 18.5
+    chemical_shift_ppm: -3.4
+lesions:
+  diameters_mm:
+  - 1.0
+  - 2.0
+  - 3.0
+  min_separation_mm: 20.0
+  PD: 0.75
+  T1: 1400.0
+  T2: 140.0
+  T2s: 24.7
+scenario1:
+  flip_angles:
+  - 5
+  - 10
+  - 20
+  - 30
+  - 45
+  - 60
+  - 90
+  FOV: 240.0
+  matrix: 128
+scenario2:
+  flip_angle: 45
+  resolution_target_px: 2.0
+  experiment_A:
+    FOV: 240.0
+    matrices:
+    - 64
+    - 128
+    - 256
+  experiment_B:
+    matrix: 128
+    FOVs:
+    - 180.0
+    - 240.0
+    - 300.0
+phantom:
+  kind: mrzero
+  properties: native
+  native_t2prime_ms: 30.0
+  fallback: shepp_logan
+  source_url: https://raw.githubusercontent.com/MRsources/MRzero-Core/main/documentation/playground_mr0/numerical_brain_cropped.mat
+  grid_width_mm: 240.0
+  spacing_mm: 0.25
+  brain_tissues:
+  - WM
+  - GM
+  - CSF
+  brain_length_mm: 167.0
+  head:
+    skull_mm: 7.0
+    scalp_mm: 5.0
+    scalp_tissue: fat
+  chemical_shift: true
+  roi_min_fraction: 0.9
+  segmentation_T1:
+    WM: 832.0
+    GM: 1331.0
+    CSF: 4300.0
+simulation:
+  max_states: 200
+  min_state_magnitude: 1.0e-05
+  signal_threshold: 0.001
+  cpu_threads: auto
+  sanity_tolerance: 0.02
+system:
+  max_grad: 28.0
+  max_slew: 150.0
+  rf_ringdown_time: 0.02
+  rf_dead_time: 0.1
+  adc_dead_time: 0.01
+physics:
+  B0: 3.0
+  gamma_bar: 42577478.518
+output:
+  dir: results_native
