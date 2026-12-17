@@ -36,6 +36,21 @@ def off_resonance_hz(tissue: dict, cfg: dict) -> float:
     return tissue.get("chemical_shift_ppm", 0.0) * 1e-6 * larmor
 
 
+def _record_check(row: dict, folder: Path):
+    """Append the read-back measurements of a written .seq file to a CSV."""
+    import csv
+    target = folder / "acquisition_checks.csv"
+    rows = []
+    if target.exists():
+        with target.open(newline="", encoding="utf-8") as f:
+            rows = [r for r in csv.DictReader(f) if r["file"] != row["file"]]
+    rows.append(row)
+    with target.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=list(row))
+        writer.writeheader()
+        writer.writerows(rows)
+
+
 def export_sequence(cfg: dict, angle: float, fov_mm: float, matrix: int,
                     *, plots: bool = False) -> Path:
     folder = Path(cfg["output"]["dir"]) / "seq"
@@ -43,13 +58,14 @@ def export_sequence(cfg: dict, angle: float, fov_mm: float, matrix: int,
     path = folder / f"{S.seq_name(angle, fov_mm, matrix)}.seq"
     sequence = S.build_gre(angle, fov_mm, matrix, cfg)
     sequence.write(str(path))
+    _record_check(S.measure_acquisition(path, cfg), folder)
     if plots:
         (folder / "plots").mkdir(exist_ok=True)
         S.plot_sequence(sequence, cfg, folder / "plots" / path.stem)
     return path
 
 
-def _import_cartesian(path: Path, fov_mm: float, matrix: int, cfg: dict):
+def _import_cartesian(path: Path, fov_mm: float, matrix: int, averages: int, cfg: dict):
     import MRzeroCore as mr0
     import torch
 
@@ -58,10 +74,11 @@ def _import_cartesian(path: Path, fov_mm: float, matrix: int, cfg: dict):
     seq = mr0.Sequence.import_file(str(path))
     expected = (np.arange(matrix) - matrix // 2) / (fov_mm * 1e-3)
     trajectory = seq.get_kspace().numpy()
-    if (trajectory.shape[0] != matrix**2
-            or not np.allclose(trajectory[:, 0].reshape(matrix, matrix), expected[None, :], atol=0.01)
-            or not np.allclose(trajectory[:, 1].reshape(matrix, matrix), expected[:, None], atol=0.01)):
-        raise ValueError(f"Unexpected Cartesian trajectory in {path}")
+    grid_shape = (averages, matrix, matrix)
+    if (trajectory.shape[0] != averages * matrix**2
+            or not np.allclose(trajectory[:, 0].reshape(grid_shape), expected[None, None, :], atol=0.01)
+            or not np.allclose(trajectory[:, 1].reshape(grid_shape), expected[None, :, None], atol=0.01)):
+        raise ValueError(f"Unexpected Cartesian trajectory in {path} for NEX={averages}")
 
     return seq
 
@@ -73,10 +90,12 @@ def _graph(seq, data, cfg):
     return mr0.compute_graph(seq, data, settings["max_states"], settings["min_state_magnitude"])
 
 
-def _signal_grid(signal: np.ndarray, matrix: int) -> np.ndarray:
-    if signal.size != matrix**2 or not np.isfinite(signal).all():
+def _mean_kspace(signal: np.ndarray, matrix: int, averages: int) -> np.ndarray:
+    """Average the NEX passes sample by sample (complex) before reconstruction."""
+    if signal.size != averages * matrix**2 or not np.isfinite(signal).all():
         raise ValueError("MRzero returned an invalid Cartesian signal")
-    return signal.reshape(matrix, matrix)
+    passes = signal.reshape(averages, matrix, matrix)
+    return passes[0] if averages == 1 else passes.mean(axis=0)
 
 
 def simulate_cartesian(path: Path, phantom, voxel_area_mm2: float,
@@ -85,7 +104,8 @@ def simulate_cartesian(path: Path, phantom, voxel_area_mm2: float,
     import MRzeroCore as mr0
     import torch
 
-    seq = _import_cartesian(path, fov_mm, matrix, cfg)
+    averages = A.validate_nex(cfg["sequence"]["NEX"])
+    seq = _import_cartesian(path, fov_mm, matrix, averages, cfg)
     data = phantom.build()
     graph = _graph(seq, data, cfg)
     threshold = cfg["simulation"]["signal_threshold"]
@@ -93,7 +113,7 @@ def simulate_cartesian(path: Path, phantom, voxel_area_mm2: float,
         signal = mr0.execute_graph(
             graph, seq, data, threshold, threshold, print_progress=False,
         ).numpy()
-    return _signal_grid(signal, matrix) * (voxel_area_mm2 / fov_mm**2)
+    return _mean_kspace(signal, matrix, averages) * (voxel_area_mm2 / fov_mm**2)
 
 
 def simulate_brain(path: Path, brain, fov_mm: float, matrix: int, cfg: dict) -> np.ndarray:
@@ -105,16 +125,18 @@ def simulate_brain(path: Path, brain, fov_mm: float, matrix: int, cfg: dict) -> 
     preserves the gradients and residual pathways while avoiding a dense
     samples-by-voxels matrix.
     """
-    seq = _import_cartesian(path, fov_mm, matrix, cfg)
-    signal = np.zeros(matrix**2, dtype=np.complex128)
+    averages = A.validate_nex(cfg["sequence"]["NEX"])
+    seq = _import_cartesian(path, fov_mm, matrix, averages, cfg)
+    sample_count = averages * matrix**2
+    signal = np.zeros(sample_count, dtype=np.complex128)
     for name, tissue in brain.tissues.items():
         mask = brain.mask(name)
         if mask.any():
-            signal += _encode_tissue(seq, tissue, mask, brain.spacing_mm, matrix, cfg)
-    return _signal_grid(signal, matrix) * (brain.spacing_mm / fov_mm)**2
+            signal += _encode_tissue(seq, tissue, mask, brain.spacing_mm, sample_count, cfg)
+    return _mean_kspace(signal, matrix, averages) * (brain.spacing_mm / fov_mm)**2
 
 
-def _encode_tissue(seq, tissue, mask, spacing_mm, matrix, cfg):
+def _encode_tissue(seq, tissue, mask, spacing_mm, sample_count, cfg):
     import finufft
     import MRzeroCore as mr0
     import torch
@@ -150,7 +172,7 @@ def _encode_tissue(seq, tissue, mask, spacing_mm, matrix, cfg):
                 magnetizations.append(magnetization.numpy().ravel())
                 sample_indices.append(sample_offset + np.arange(count))
             sample_offset += count
-    if sample_offset != matrix**2 or not positions:
+    if sample_offset != sample_count or not positions:
         raise ValueError("MRzero returned incomplete ADC states for the tissue")
 
     k_cells = np.concatenate(positions).astype(np.float64) * (spacing_mm * 1e-3)

@@ -55,6 +55,20 @@ and k-space, and agreement between fine-grid and direct MRzero encoding.
 - **Verification.** `python simulate.py` simulates a uniform block of every tissue at every
   flip angle. At 5° all tissues must match the equation within 2%. The deviation at higher
   angles is saved to `results/sanity/` as a result: CSF (T2 ≈ 19 × TR) is poorly spoiled.
+- **Warm-up (dummy) pulses.** Each scan gets the larger of two counts: enough TRs for the
+  slowest T1 to settle (longitudinal, 1%) and for leftover transverse magnetization of the
+  longest-T2 tissue to decay (e^(−n·TR/T2) < 10⁻⁴: 174 TRs for CSF). The longitudinal rule
+  alone left CSF up to +105% off at 90°; see `verification/`.
+- **Phantom modes** (each writes to its own results folder):
+  `python run_project.py` (MRzero anatomy, Table 2 values, `results/`),
+  `--config configs/native.yaml` (MRzero's own WM/GM/CSF values, proposal §3.1,
+  `results_native/`), `--config configs/shepp_logan.yaml` (Shepp–Logan head, the §3.1
+  fallback, `results_shepp_logan/`). If the MRzero file cannot be read, the Shepp–Logan head
+  is used automatically. Each run saves the exact settings it used as `config_used.yaml`.
+- **NEX** > 1 plays NEX complete passes after one warm-up and averages them in k-space.
+- **Read-back check.** Every written `.seq` file is re-opened and measured (TR, TE at k = 0,
+  RF-spoiling train, receiver phase, ADC, Cartesian grid); results in
+  `results/seq/acquisition_checks.csv`.
 - **Sources** for every value are in [REFERENCES.md](REFERENCES.md); the full background, design and decisions are in [DOMAIN_KNOWLEDGE.md](DOMAIN_KNOWLEDGE.md).
 
 - The MRzero source anatomy is assigned WM, GM, or CSF by its source T1. The

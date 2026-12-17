@@ -105,5 +105,12 @@ def test_all_settings_cover_both_scenarios():
     assert len(s) == len(set(s)) == 11  # 7 flip angles + 4 extra Scenario 2 settings
 
 
-def test_default_dummies_use_slowest_tissue():
-    assert S.default_dummies(CFG, 10) == A.dummy_scans(4300.0, 10, CFG["sequence"]["TR"])
+def test_default_dummies_cover_longitudinal_and_transverse():
+    TR = CFG["sequence"]["TR"]
+    longitudinal = A.dummy_scans(4300.0, 10, TR)
+    transverse = A.transverse_dummies(1886.0, TR, CFG["sequence"]["transverse_dummy_tolerance"])
+    assert transverse == 174
+    for angle in CFG["scenario1"]["flip_angles"]:
+        n = S.default_dummies(CFG, angle)
+        assert n >= transverse and n >= A.dummy_scans(4300.0, angle, TR)
+    assert S.default_dummies(CFG, 10) == max(longitudinal, transverse)

@@ -10,16 +10,16 @@ Fat precesses 3.4 ppm below water (-434 Hz at 3 T). Because the readout duration
 
 ## Uniform-phantom verification and imperfect spoiling
 
-Uniform blocks of each tissue were simulated at every flip angle. At 5°, where spoiling is near-ideal, every tissue matched the equation within 2% (largest error 0.80%), which validates the signal scaling of the pipeline.
+Uniform blocks of each tissue were simulated at every flip angle. At 5°, where spoiling is near-ideal, every tissue matched the equation within 2% (largest error 0.71%), which validates the signal scaling of the pipeline.
 
 | Tissue | T2 (ms) | T2 / TR | Largest deviation | at |
 | --- | ---: | ---: | ---: | ---: |
 | WM | 80 | 0.8 | -3.4% | 90° |
 | GM | 110 | 1.1 | -6.4% | 90° |
-| CSF | 1886 | 18.9 | +111.5% | 90° |
+| CSF | 1886 | 18.9 | +30.1% | 60° |
 | fat | 48 | 0.5 | -0.5% | 90° |
 
-The equation assumes all transverse magnetization is destroyed before the next pulse. With TR = 100 ms, CSF keeps 95% of it per TR (T2 = 1886 ms), so it survives many repetitions and 117° RF spoiling only partly cancels the echoes it forms. The CSF signal therefore departs from the equation, up to +111% at 90°, while short-T2 tissues stay close. The deviation grows with flip angle because larger pulses convert more of the surviving transverse magnetization back into signal.
+The equation assumes all transverse magnetization is destroyed before the next pulse. With TR = 100 ms, CSF keeps 95% of it per TR (T2 = 1886 ms). Every scan first plays 174 warm-up pulses, enough for that leftover to decay to 0.0001 of its size, so these numbers are settled steady-state values. What remains is imperfect spoiling: 117° RF spoiling only partly cancels the echoes that the long-lived leftover forms, so the CSF signal departs from the equation, up to +30% at 60°, while short-T2 tissues stay close. Without the transverse warm-up the deviation looked far larger at 90°; see verification/VERIFICATION.md.
 
 [Deviation from the equation by tissue and flip angle](sanity/spoiling_deviation.png) · [table](sanity/spoiling_deviation.csv)
 
@@ -31,12 +31,12 @@ The simulated peak estimates use local quadratic interpolation between sampled a
 
 | Tissue | Analytical Ernst angle | Estimated simulated peak | True T1 (ms) | Fitted T1 (ms) | Error |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| WM | 27.5° | 29.6° | 832 | 839 | +0.8% |
-| GM | 21.9° | 23.4° | 1331 | 1363 | +2.4% |
-| CSF | 12.3° | 13.6° | 4300 | 3590 | -16.5% |
-| fat | 38.7° | 40.2° | 404 | 406 | +0.6% |
+| WM | 27.5° | 29.6° | 832 | 850 | +2.1% |
+| GM | 21.9° | 23.4° | 1331 | 1393 | +4.7% |
+| CSF | 12.3° | 13.6° | 4300 | 3667 | -14.7% |
+| fat | 38.7° | 40.2° | 404 | 406 | +0.4% |
 
-The largest absolute ROI signal error across all angles and tissues was 28.9%. The VFA errors report how closely each tissue followed the ideal spoiled-GRE model. Tissues with long T2 (CSF) deviate most, for the spoiling reason given in the verification section above: their signal sits above the equation at large flip angles, which flattens the VFA line and biases T1.
+The largest absolute ROI signal error across all angles and tissues was 29.8%. The VFA errors report how closely each tissue followed the ideal spoiled-GRE model. Tissues with long T2 (CSF) deviate most, for the spoiling reason given in the verification section above: their signal sits above the equation at large flip angles, which flattens the VFA line and biases T1.
 
 [Signal curves](scenario1/signal_vs_flip.png) · [Contrast curves](scenario1/wm_gm_contrast.png) · [Flip-angle images](scenario1/flip_angle_images.png) · [ROI measurements](scenario1/signals.csv)
 
@@ -46,8 +46,8 @@ The sweep used 45°, selected from Scenario 1. The predicted WM-relative contras
 
 | Experiment | FOV (mm) | Matrix | Pixel (mm) | Nominal time (s) | Phase wrap | 1 mm recovery | 2 mm recovery | 3 mm recovery |
 | --- | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: |
-| A | 240 | 64² | 3.750 | 6.4 | No | 4% | 14% | 38% |
-| A/B | 240 | 128² | 1.875 | 12.8 | No | 12% | 53% | 67% |
+| A | 240 | 64² | 3.750 | 6.4 | No | 4% | 15% | 38% |
+| A/B | 240 | 128² | 1.875 | 12.8 | No | 12% | 53% | 66% |
 | A | 240 | 256² | 0.938 | 25.6 | No | 44% | 78% | 82% |
 | B | 180 | 128² | 1.406 | 12.8 | Yes | 24% | 70% | 75% |
 | B | 300 | 128² | 2.344 | 12.8 | No | 9% | 48% | 48% |

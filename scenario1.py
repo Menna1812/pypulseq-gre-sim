@@ -11,6 +11,7 @@ import numpy as np
 
 import analytic as A
 from phantom import load_brain
+from simulate import off_resonance_hz
 from recon import image_extent, mean_roi, tissue_weights
 from study import acquire, write_csv
 
@@ -37,10 +38,15 @@ def main(cfg: dict | None = None, brain=None) -> dict:
         raise ValueError("Scenario 1 requires at least three distinct flip angles")
     fov, matrix = settings["FOV"], settings["matrix"]
     tr, te = cfg["sequence"]["TR"], cfg["sequence"]["TE"]
+    # Measure each tissue where the image shows it: fat is displaced along the
+    # readout by its chemical shift (frequency offset x readout duration, in pixels).
+    pixel_mm = fov / matrix
+    readout_s = cfg["sequence"]["readout_duration"] * 1e-3
     rois = {
-        name: tissue_weights(brain.mask(name), brain.axis, fov, matrix)
+        name: tissue_weights(brain.mask(name), brain.axis, fov, matrix,
+                             shift_x_mm=off_resonance_hz(tissue, cfg) * readout_s * pixel_mm)
         >= cfg["phantom"]["roi_min_fraction"]
-        for name in brain.tissues
+        for name, tissue in brain.tissues.items()
     }
     if empty := [name for name, roi in rois.items() if not roi.any()]:
         raise ValueError(f"No sufficiently pure image pixels for {', '.join(empty)}")

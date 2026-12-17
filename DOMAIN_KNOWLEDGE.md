@@ -78,8 +78,15 @@ Consequences:
   The best-contrast angle is not either tissue's Ernst angle.
 - **VFA T1 mapping**: dividing by sin α gives a straight line
   `S/sin α = E1 · (S/tan α) + b`. Fit the slope, `T1 = −TR / ln(slope)`.
-- **Dummy scans**: the approach to steady state shrinks by `q = E1 cos α` per TR. Number of
-  TRs to get within 1%: `n = ln(tol·Mss/(M0−Mss)) / ln q`. Worst case CSF at 10°: 109 TRs.
+- **Dummy (warm-up) scans**, two requirements:
+  - *Longitudinal*: the approach of Mz to steady state shrinks by `q = E1 cos α` per TR.
+    TRs to get within 1%: `n = ln(tol·Mss/(M0−Mss)) / ln q`. Worst case CSF at 10°: 109 TRs.
+  - *Transverse*: RF spoiling scrambles leftover transverse magnetization but does not remove
+    it; only T2 does. It must decay: `e^(−n·TR/T2) < 10⁻⁴`, so `n ≥ ln(10⁴)·T2/TR`.
+    CSF (T2 1886 ms): **174 TRs**. The code uses the larger of the two (174 for every scan).
+  - Found the hard way: with the longitudinal rule alone, CSF at 90° came out +105% above its
+    settled value. The steady-state sweep (`verification/steady_state/`) shows every angle
+    settles within 0.01% after about 160 extra TRs.
 
 ### 2.7 Spoiling
 The equation assumes **no transverse magnetisation survives to the next pulse**. If it does,
@@ -135,8 +142,14 @@ Design decisions and why:
   noise at high bandwidth (irrelevant here, noise-free).
 - **−Δk/2 prephaser shift**: PyPulseq samples sit mid-dwell; the shift puts sample N/2 exactly
   on k = 0, which the centred FFT expects.
-- **Dummy TRs** (no ADC, no phase encoding, spoiling running): count from `dummy_scans()` for
-  the slowest tissue (longest T1) at that flip angle: 1 at 90°, 20 at 45°, 109 at 10°.
+- **Dummy TRs** (no ADC, no phase encoding, spoiling running): `default_dummies()` = the larger
+  of the longitudinal count for the longest T1 and the transverse count for the longest T2
+  (174 TRs with CSF). Adds 17.4 s of real scanner time per scan; nominal scan time excludes it.
+- **NEX**: NEX > 1 plays NEX identical passes after one warm-up, RF spoiling continuous; the
+  simulation averages them sample by sample in k-space.
+- **Read-back check** (`measure_acquisition`, ported from Alaa): every written `.seq` is
+  re-opened and TR, TE at k = 0, the RF-spoiling increment (from the phases' second
+  difference), receiver phase, ADC and the Cartesian grid are measured from the file itself.
 - **Hardware limits** (from the PyPulseq GRE example): 28 mT/m, 150 T/m/s. The spoiler and Gy
   rewinder overlap, so the combined vector briefly reaches 38.7 mT/m; per-axis limits are met.
 - 11 unique `.seq` files: 7 flip angles at FOV 240 / 128², plus 4 Scenario 2 settings at 45°
@@ -188,6 +201,17 @@ within 2% (pass/fail). The deviation at all angles is saved to `results/sanity/`
    −25.4% contrast against WM at 45°), placed at the deepest WM points inside the smallest
    FOV, at least 20 mm apart.
 
+**Phantom modes** (`phantom.kind`, `phantom.properties`, see `configs/`):
+- `mrzero` + `table2` (default): MRzero anatomy, configured (Table 2) values.
+- `mrzero` + `native`: same anatomy, but WM/GM/CSF take the MRzero file's own values (median
+  PD, T1, T2 per segmented class; T2* from an assumed T2' = 30 ms, the MRzero loader's default,
+  because the file has no T2* channel). Proposal §3.1 asks for this. `resolve_config()` puts
+  these values into the config so every prediction uses them. Segmentation stays on the
+  Table 2 T1 values, so the anatomy is identical. MRzero's CSF has T2 = 550 ms (not 1886).
+- `shepp_logan`: modified Shepp–Logan head (outer ring and small bright ellipses → GM,
+  interior → WM, dark ellipses → CSF), scaled and given skull and scalp like the brain.
+  Used automatically if the MRzero file cannot be read (`fallback: shepp_logan`).
+
 Label values follow the order of `tissues` in `config.yaml` (1 = WM, 2 = GM, 3 = CSF,
 4 = fat, then lesion). `Brain.mask(name)`, `Brain.phase_support()` (y-extent of all signal).
 
@@ -198,7 +222,9 @@ Label values follow the order of `tissues` in `config.yaml` (1 = WM, 2 = GM, 3 =
 - k-space array order is **[phase encode (y), readout (x)]**. Image =
   `fftshift(ifft2(ifftshift(k), norm="forward"))`, magnitude.
 - **ROIs**: image pixels at least 90% covered by one tissue (`tissue_weights` computes exact
-  sub-pixel overlap of the fine mask with each image pixel).
+  sub-pixel overlap of the fine mask with each image pixel). Each tissue's mask is first moved
+  along the readout by its chemical shift (fat: −1.11 pixels), so fat is measured where the
+  image shows it. Without this the thin scalp ROI read 22% low at every angle.
 - **Scenario 1**: mean ROI signal per tissue per angle → signal curves, WM−GM difference and
   relative contrast, crossover (linear interpolation), peak (local quadratic), VFA fit.
   Scenario 2's flip angle = the sampled angle with the largest |WM−GM| (45°).
@@ -268,34 +294,41 @@ Outputs in `results/` (git-ignored, regenerate any time): `analytic/`, `seq/` (+
 
 ## 10. Current results (from `results/report.md`)
 
-**Verification**: all tissues match the equation within 0.8% at 5°.
-Largest spoiling deviation: WM −3.4%, GM −6.4%, fat −0.5% (all at 90°), **CSF +112% at 90°**
-(+27% at 45°).
+All with the 174-TR warm-up (settled steady state). Mode comparison and the full verification
+story: [verification/VERIFICATION.md](verification/VERIFICATION.md).
+
+**Verification**: every tissue matches the equation within 0.71% at 5°. Largest settled
+deviation: WM −3.4%, GM −6.4%, fat −0.5% (all at 90°), **CSF +30.1% at 60°** (+21.6% at 45°,
++3.4% at 90°). The CSF excess is imperfect RF spoiling of a tissue with T2 ≈ 19 × TR.
 
 **Scenario 1 (H1 supported)**: GM brighter below about 15°, WM brighter above. Crossover 14.9°
 (equation 15.6°). Best sampled WM−GM separation 45°, interpolated peak 50.6° (equation 47.8°).
 
 | Tissue | True T1 | VFA T1 | Error |
 |---|---|---|---|
-| WM | 832 | 839 | +0.8% |
-| GM | 1331 | 1363 | +2.4% |
-| CSF | 4300 | 3590 | −16.5% (imperfect spoiling) |
-| fat | 404 | 406 | +0.6% |
+| WM | 832 | 850 | +2.1% |
+| GM | 1331 | 1393 | +4.7% |
+| CSF | 4300 | 3667 | −14.7% (imperfect spoiling) |
+| fat | 404 | 406 | +0.4% |
+
+WM and GM carry a small spoiling bias too (uniform blocks: +2.6% / +4.6% at 117°; 169°
+spoiling removes it but pushes CSF to +20.9%).
 
 **Scenario 2 (H2 supported)**, matched-control lesion contrast recovery:
 
 | FOV | Matrix | Pixel | Time | Wrap | 1 mm | 2 mm | 3 mm |
 |---|---|---|---|---|---|---|---|
-| 240 | 64² | 3.75 mm | 6.4 s | no | 4% | 14% | 38% |
-| 240 | 128² | 1.88 mm | 12.8 s | no | 12% | 53% | 67% |
+| 240 | 64² | 3.75 mm | 6.4 s | no | 4% | 15% | 38% |
+| 240 | 128² | 1.88 mm | 12.8 s | no | 12% | 53% | 66% |
 | 240 | 256² | 0.94 mm | 25.6 s | no | 44% | 78% | 82% |
 | 180 | 128² | 1.41 mm | 12.8 s | **yes** (scalp) | 24% | 70% | 75% |
 | 300 | 128² | 2.34 mm | 12.8 s | no | 9% | 48% | 48% |
 
 Fastest protocol meeting ≥ 2 pixels and no wrap: 2 mm and 3 mm lesions → 240 mm, 256²,
-25.6 s. 1 mm lesion: no tested setting. FOV 180 wraps because of the scalp (head 191 mm);
-the brain alone (167 mm) would fit. Lesions about one pixel wide recover unevenly depending
-on where they fall on the pixel grid (2 mm ≈ 3 mm at FOV 300).
+25.6 s nominal (+17.4 s warm-up). 1 mm lesion: no tested setting. FOV 180 wraps because of
+the scalp (head 191 mm); the brain alone (167 mm) would fit. Lesions about one pixel wide
+recover unevenly depending on where they fall on the pixel grid (2 mm ≈ 3 mm at FOV 300).
+The Shepp–Logan head (`results_shepp_logan/`) gives the same conclusions.
 
 ---
 
@@ -310,9 +343,12 @@ on where they fall on the pixel grid (2 mm ≈ 3 mm at FOV 300).
 | Realistic head (brain 167 mm + skull + scalp) | Original 240 mm scaling made the brain 222 mm long, so FOV 180 wrapped for the wrong reason |
 | Chemical shift on by default | Real effect, appears automatically, can be turned off in config |
 | Sanity check split: 5° pass/fail + spoiling table | Spoiling deviation at high angles is physics, not an error |
+| Chemical-shift-aware ROIs | The fat ROI, drawn at fat's true position, read −22% at every angle because the image shows fat 1.1 px away; shifting the ROI gives +1.8% |
 | Matched-control lesion measure | Ring measure gave −19% and size inversions at coarse resolution after the brain got smaller |
 | **No slice selection** | Slice profile would bias VFA and change little else; it costs 10–20× compute in 3D. Planned instead as a cheap side experiment: compute a sinc pulse's slice profile, average the equation over it, refit VFA T1, report the bias. **Not yet done.** |
 | **No GPU, no Colab** | Not needed after the per-tissue method |
+| **Transverse warm-up rule (174 TRs)** | Steady-state sweep: the longitudinal rule alone left CSF far from steady state (+105% at 90°); found by Alaa's convergence controls, quantified and fixed here |
+| **Native and Shepp–Logan modes, NEX, read-back check** | Ported from Alaa's verification branch onto the realistic-head code; native mode and the fallback are proposal §3.1 requirements |
 
 ---
 
@@ -325,6 +361,8 @@ on where they fall on the pixel grid (2 mm ≈ 3 mm at FOV 300).
 - Anatomy detail is limited by the source image (≈1.0 mm pixels after scaling), coarser than
   the 0.94 mm pixels of the 256² protocol; lesions are drawn on the fine grid.
 - One reference in REFERENCES.md (PMC7307677) needs its full citation confirmed.
+- Quantitative VFA T1 of CSF stays biased (−15% at 117°, +21% at 169°) whatever the RF increment.
+- Native mode assumes T2' = 30 ms for every tissue (the MRzero file has no T2* channel).
 - Optional: slice-profile VFA side experiment (section 11); per-panel display scaling in
   `protocol_images.png` (the bright scalp dims the brain).
 

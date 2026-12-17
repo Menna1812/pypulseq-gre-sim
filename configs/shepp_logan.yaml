@@ -1,0 +1,7 @@
+# Modified Shepp-Logan head (proposal section 3.1 fallback), Table 2 values.
+# Run: python run_project.py --config configs/shepp_logan.yaml
+base_config: ../config.yaml
+phantom:
+  kind: shepp_logan
+output:
+  dir: results_shepp_logan
