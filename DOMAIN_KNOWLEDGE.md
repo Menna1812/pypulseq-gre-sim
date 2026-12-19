@@ -16,6 +16,8 @@ measure in the images with the **analytical spoiled GRE signal equation**. Two s
 estimates T1 with the variable-flip-angle (VFA) method. **Scenario 2** sweeps resolution and
 field of view (FOV) to find the protocol that shows 1, 2 and 3 mm lesions, and checks phase
 wrap-around. Everything runs on a laptop CPU in under a minute: `python run_project.py`.
+For the talk there is a 20-slide Canva deck and a PyQt desktop app (`python -m app`) that shows
+the saved results and can run new simulations live (section 7.1).
 
 ---
 
@@ -262,8 +264,53 @@ python -m pytest -q        # all checks, about 5 s
 python run_project.py      # full pipeline + report, under 1 min
 ```
 
-Outputs in `results/` (git-ignored, regenerate any time): `analytic/`, `seq/` (+ `plots/`),
-`sanity/`, `scenario1/`, `scenario2/`, `report.md`.
+Outputs in `results/` (regenerate any time): `analytic/`, `seq/` (+ `plots/`),
+`sanity/`, `scenario1/`, `scenario2/`, `report.md`. `.npz` files are git-ignored except the six
+image arrays the app reads (`scenario1/images.npz`, `scenario2/gre_fa45_*.npz`, about 7 MB),
+which `.gitignore` re-includes so the app works straight after a clone.
+
+### 7.1 Presentation app (`app/`)
+
+A PyQt6 + pyqtgraph desktop app, "GRE lab", in a pastel style with an animated mascot (Gree, a
+small MRI scanner drawn with QPainter). Run from the repo folder inside the venv:
+
+```bash
+sudo apt install python3-venv libxcb-cursor0    # Ubuntu: venv + a library Qt needs
+pip install -r app/requirements.txt numpy pyyaml
+python -m app
+```
+
+| Screen | Shows | Live part |
+|---|---|---|
+| Scenario 1 · Flip angle and contrast | Slider and thumbnails over the 7 saved images (cross-fade), signal curves with a gliding marker, WM − GM tab with the crossover, weighting and Ernst-angle chips | Any angle 1–90° at 128² / FOV 240 → image fades in, measured ROI values drawn as stars |
+| Scenario 2 · Lesions and resolution | Five protocol pills → full image with lesions circled, pixel-exact close-up and "lesions only" view, animated recovery bars, pixel / scan time / wrap chips | Any allowed matrix and FOV 160–320 mm at 45°, simulated with and without lesions → added as a coral "live" pill |
+
+How it works:
+- The saved screens only read `results/` (`data.py`), so they load instantly and need no MRzero.
+  Stored images have row 0 at the bottom; `to_screen()` flips them once.
+- Live runs (`live_sim.py`) are QThreads that call the project's own functions
+  (`export_sequence`, `simulate_brain`, `reconstruct`; Scenario 2 also `insert_lesions` and
+  `scenario2._measure_lesions`), so live numbers mean exactly what the saved ones mean. `.seq`
+  files go to a temporary folder; `results/` is never touched. The phantom is loaded once and
+  cached. Measured times: about 7 s (Scenario 1, 128²), 12 s (Scenario 2, 200², two scans).
+- Live needs the full `requirements.txt` (CPU torch first, as above). Without it the button
+  shows "Needs torch + MRzero" and the rest of the app works.
+- Layout scales to the screen (designed for 1440 × 900; tested on the presenter laptop's
+  1366 × 768). F11 = presenter mode (full screen, slightly larger), Esc leaves, Ctrl+1/2 switch.
+- All colours and the stylesheet are in `theme.py`. A rounded font is used if present
+  (Nunito, Quicksand, Ubuntu); drop a `.ttf` in `app/fonts/` to add one.
+
+Files: `main.py` (window, sidebar, scaling), `theme.py`, `data.py`, `widgets.py` (cards, chips,
+cross-fading image view, bars, page fade), `mascot.py`, `page_scenario1.py`,
+`page_scenario2.py`, `live_sim.py`, `README.md`.
+
+### 7.2 Presentation deck
+
+Canva design "Blue and White Illustrated Radiology Presentation", built on the course template
+(20 slides, speaker notes on every slide). 15 minutes, four speakers of about 3:45 each:
+physics (slides 1–4), methods (5–9), Scenario 1 (10–14), Scenario 2 and conclusions (15–20).
+Recommended protocol on the conclusions slide: α ≈ 45°, FOV 240 mm, 256², TR 100 ms,
+TE 10 ms, 25.6 s per slice.
 
 ---
 
@@ -289,6 +336,13 @@ Outputs in `results/` (git-ignored, regenerate any time): `analytic/`, `seq/` (+
 - Lesion contrast at the Scenario 2 angle must be ≥ 10% (else the lesion study is meaningless).
 - Readout must fit before TE; spoiler must fit in TR; PyPulseq timing check must pass.
 - MRzero trajectory must be the expected Cartesian grid.
+- ADC dwell time (2.56 ms / N) must sit on the 100 ns raster: N must divide 25 600. Allowed
+  matrices up to 256: 32, 40, 50, 64, 80, 100, 128, 160, 200, 256 (192 fails). The app offers
+  only these.
+- The x prephaser must fit its fixed duration. Some fine-pixel combinations fail
+  ("Requested area is too large for this gradient"), for example 200² at 170 mm and 128² at
+  160 mm. The failures are scattered rather than a clean pixel-size cutoff, so the app tries to
+  build the sequence and reports a too-fine combination instead of crashing.
 
 ---
 
@@ -349,6 +403,10 @@ The Shepp–Logan head (`results_shepp_logan/`) gives the same conclusions.
 | **No GPU, no Colab** | Not needed after the per-tissue method |
 | **Transverse warm-up rule (174 TRs)** | Steady-state sweep: the longitudinal rule alone left CSF far from steady state (+105% at 90°); found by Alaa's convergence controls, quantified and fixed here |
 | **Native and Shepp–Logan modes, NEX, read-back check** | Ported from Alaa's verification branch onto the realistic-head code; native mode and the fallback are proposal §3.1 requirements |
+| **Presentation app on saved results + live runs** | Saved results can never lag or fail on stage; the live buttons show the pipeline is real, using the study's own functions |
+| **Pastel style, Canva template kept for slides** | Team's choice after comparing three styles (app) and rejecting a custom editorial restyle (slides) |
+| **Track the six app `.npz` files in git** | `.gitignore` excluded all `.npz`, so a fresh clone had no images and the app crashed |
+| **App matrix choices limited to the ADC raster** | 192² failed the raster check; a dropdown of valid sizes avoids it |
 
 ---
 
@@ -365,6 +423,9 @@ The Shepp–Logan head (`results_shepp_logan/`) gives the same conclusions.
 - Native mode assumes T2' = 30 ms for every tissue (the MRzero file has no T2* channel).
 - Optional: slice-profile VFA side experiment (section 11); per-panel display scaling in
   `protocol_images.png` (the bright scalp dims the brain).
+- App: live runs are fixed at 128² / FOV 240 (Scenario 1) and 45° (Scenario 2); which
+  fine-pixel combinations build is only known by trying; live speed depends on the laptop.
+- Slides still use "[Speaker N]" placeholders; the four speaker names are not filled in yet.
 
 ---
 
@@ -385,6 +446,7 @@ The Shepp–Logan head (`results_shepp_logan/`) gives the same conclusions.
 | Term | Meaning |
 |---|---|
 | ADC | Analogue-to-digital converter: the recording window that samples the signal |
+| ADC raster | Time grid (100 ns) that ADC dwell times must sit on |
 | Bandwidth (BW) | Total sampling frequency range of the readout, N / readout duration |
 | Block pulse | Rectangular RF pulse; non-selective |
 | Dummy scan | A TR played without recording, to reach steady state |
