@@ -9,3 +9,6 @@ venv/
 # except the downloaded phantom (fetched automatically) and large raw arrays
 results*/phantom/
 results*/**/*.npz
+# ...but keep the image arrays the presentation app reads (about 7 MB)
+!results/scenario1/images.npz
+!results/scenario2/gre_fa45_*.npz
