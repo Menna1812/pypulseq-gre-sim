@@ -49,7 +49,7 @@ class MainWindow(QMainWindow):
 
         cfg = A.load_config(ROOT / "config.yaml")
         self.page1 = Scenario1Page(load_scenario1(cfg))
-        self.page2 = Scenario2Page(load_scenario2())
+        self.page2 = Scenario2Page(load_scenario2(), cfg)
 
         root = QWidget()
         root.setObjectName("root")
@@ -101,6 +101,7 @@ class MainWindow(QMainWindow):
         self.page1.scanning.connect(self.mascot.set_scanning)
         self.page1.say.connect(self.speech.setText)
         self.page2.say.connect(self.speech.setText)
+        self.page2.scanning.connect(self.mascot.set_scanning)
 
         self.apply_scale(self.window_scale)
         QShortcut(QKeySequence("F11"), self, activated=lambda: self.set_presenter(not self.isFullScreen()))

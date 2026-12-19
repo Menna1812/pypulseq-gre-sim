@@ -95,6 +95,8 @@ def stylesheet(scale: float = 1.0) -> str:
                        background: {C['lav50']}; font-weight: 700; font-size: {px(14)}; }}
     QPushButton#pill:hover {{ background: {C['lav100']}; }}
     QPushButton#pill:checked {{ background: {C['lav600']}; color: white; }}
+    QPushButton#pill[live="true"] {{ background: {C['coral50']}; color: {C['coral800']}; }}
+    QPushButton#pill[live="true"]:checked {{ background: {C['coral200']}; color: white; }}
     QPushButton#primary {{ border: none; border-radius: {px(16)}; padding: {px(10)} {px(22)};
                           background: {C['coral200']}; color: white; font-weight: 800; font-size: {px(15)}; }}
     QPushButton#primary:hover {{ background: {C['coral400']}; }}
@@ -110,6 +112,12 @@ def stylesheet(scale: float = 1.0) -> str:
     QSpinBox {{ border: 2px solid {C['lav100']}; border-radius: {px(14)}; padding: {px(6)} {px(10)};
                background: white; font-size: {px(16)}; font-weight: 700; min-width: {px(70)}; }}
     QSpinBox:focus {{ border-color: {C['lav400']}; }}
+    QComboBox {{ border: 2px solid {C['lav100']}; border-radius: {px(14)}; padding: {px(6)} {px(12)};
+                background: white; font-size: {px(16)}; font-weight: 700; min-width: {px(70)}; }}
+    QComboBox:focus {{ border-color: {C['lav400']}; }}
+    QComboBox::drop-down {{ border: none; width: {px(22)}; }}
+    QComboBox QAbstractItemView {{ background: white; border: 2px solid {C['lav100']}; border-radius: 10px;
+                                  selection-background-color: {C['lav50']}; selection-color: {C['ink']}; padding: 4px; }}
     QSlider::groove:horizontal {{ height: {px(12)}; background: {C['lav50']}; border-radius: {px(6)}; }}
     QSlider::sub-page:horizontal {{ background: {C['lav200']}; border-radius: {px(6)}; }}
     QSlider::handle:horizontal {{ background: {C['coral200']}; border: {px(4)} solid white;

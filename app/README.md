@@ -26,7 +26,12 @@ of crashing.
   the plot.
 - **Scenario 2 · Lesions and resolution.** Five protocol pills. Each one shows the
   full image, a pixel-exact close-up of the 1, 2 and 3 mm lesions, and animated
-  bars for the share of lesion contrast that survives.
+  bars for the share of lesion contrast that survives. "Try your own protocol"
+  simulates any allowed matrix (32 to 256) and FOV (160 to 320 mm) at 45°, with and
+  without lesions, and measures them with the study's own function. The result is
+  added as a coral "live" pill. Matrix sizes are limited to those whose ADC sample
+  time fits the 2.56 ms readout raster. A few very fine pixel sizes are beyond the
+  gradients, and the app says so.
 
 ## Keys
 

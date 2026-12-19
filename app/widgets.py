@@ -76,6 +76,21 @@ class PillGroup(QWidget):
         row.addStretch(1)
         self.group.idClicked.connect(self.changed.emit)
 
+    def add(self, text: str, live: bool = False) -> int:
+        """Append a pill (before the trailing stretch) and return its index."""
+        index = len(self.group.buttons())
+        button = QPushButton(text)
+        button.setObjectName("pill")
+        button.setCheckable(True)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.setProperty("live", live)
+        self.group.addButton(button, index)
+        self.layout().insertWidget(index, button)
+        return index
+
+    def set_text(self, index: int, text: str):
+        self.group.button(index).setText(text)
+
     def select(self, index: int):
         self.group.button(index).setChecked(True)
 
