@@ -27,19 +27,21 @@ class Scenario2Page(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(18)
+        self.root_layout = root
         root.addWidget(label("Scenario 2 · Can we still see small lesions?", "h1"))
         root.addWidget(label("Three lesions, 1, 2 and 3 mm wide, hide in deep white matter. "
-                             "Pick a protocol and see how much of them survives.", "sub"))
+                             "Pick a protocol and see how much of them survives.", "sub", wrap=True))
         self.pills = PillGroup([p.label for p in data.protocols])
         root.addWidget(self.pills)
 
         content = QHBoxLayout()
         content.setSpacing(22)
+        self.content_layout = content
         root.addLayout(content, 1)
 
         left = Card()
         content.addWidget(left, 5)
-        self.full = ImageView(min_size=380)
+        self.full = ImageView(min_size=240)
         left.body.addWidget(self.full, 1)
         chips = QHBoxLayout()
         self.pixel_chip = Chip(kind="lav")
@@ -52,6 +54,7 @@ class Scenario2Page(QWidget):
 
         right = QVBoxLayout()
         right.setSpacing(18)
+        self.right_layout = right
         content.addLayout(right, 6)
 
         close = Card()
@@ -59,14 +62,14 @@ class Scenario2Page(QWidget):
         head = QHBoxLayout()
         head.addWidget(label("Lesion close-up", "h2"))
         head.addStretch(1)
-        head.addWidget(label("pixels shown as they are, no smoothing", "hint"))
+        head.addWidget(label("raw pixels", "hint"))
         close.body.addLayout(head)
         pair = QHBoxLayout()
         pair.setSpacing(16)
         self.crop_views = []
         for caption in ("image", "lesions only"):
             column = QVBoxLayout()
-            view = ImageView(smooth=False, min_size=200, radius=18)
+            view = ImageView(smooth=False, min_size=130, radius=16)
             column.addWidget(view, 1)
             column.addWidget(label(caption, "hint"), 0, Qt.AlignmentFlag.AlignHCenter)
             pair.addLayout(column)
@@ -79,8 +82,10 @@ class Scenario2Page(QWidget):
         sizes = [d for d, _, _ in data.lesions]
         self.bar_chart = BarChart([f"{d:g} mm lesion" for d in sizes], [LESION_COLORS[d] for d in sizes])
         bars.body.addWidget(self.bar_chart, 1)
-        bars.body.addWidget(label("Measured lesion contrast ÷ true contrast (−25% at 45°), "
-                                  "against the same spot without lesions.", "hint", wrap=True))
+        note = label("measured ÷ true lesion contrast", "hint")
+        note.setToolTip("Measured lesion contrast divided by the true −25% contrast at 45°, "
+                        "against the same spot without lesions")
+        bars.body.addWidget(note)
 
         self.pills.changed.connect(self.show_protocol)
         self.pills.select(2)
@@ -110,17 +115,23 @@ class Scenario2Page(QWidget):
         self.pixel_chip.setText(f"pixel {p.pixel_mm:.2f} mm")
         self.time_chip.setText(f"scan {p.scan_s:g} s")
         if p.wraps:
-            self.wrap_chip.setText("wraps! scalp folds in")
+            self.wrap_chip.setText("wraps!")
+            self.wrap_chip.setToolTip("FOV is smaller than the 191 mm head, so the scalp folds in")
             self.wrap_chip.set_kind("coral")
         else:
             self.wrap_chip.setText("no wrap")
+            self.wrap_chip.setToolTip("")
             self.wrap_chip.set_kind("mint")
         self.bar_chart.set_values([p.recovery[d] for d, _, _ in self.data.lesions])
         best = p.recovery[max(p.recovery)]
         self.say.emit(f"{p.matrix}² keeps {round(100 * best)}% of the 3 mm lesion")
 
     def apply_scale(self, scale: float):
-        self.full.setMinimumSize(round(380 * scale), round(380 * scale))
+        self.full.setMinimumSize(round(240 * scale), round(240 * scale))
         for view in self.crop_views:
-            view.setMinimumSize(round(200 * scale), round(200 * scale))
-        self.bar_chart.setMinimumHeight(round(220 * scale))
+            view.setMinimumSize(round(130 * scale), round(130 * scale))
+        self.bar_chart.setMinimumHeight(round(150 * scale))
+        for layout, gap in ((self.root_layout, 14), (self.content_layout, 20), (self.right_layout, 14)):
+            layout.setSpacing(round(gap * scale))
+        for card in self.findChildren(Card):
+            card.set_scale(scale)

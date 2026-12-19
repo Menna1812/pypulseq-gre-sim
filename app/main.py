@@ -27,7 +27,12 @@ from .page_scenario1 import Scenario1Page
 from .page_scenario2 import Scenario2Page
 from .widgets import FadeStack, label
 
-PRESENTER_SCALE = 1.35
+DESIGN_SIZE = (1440, 900)   # the layout is drawn for this size; other screens scale from it
+
+
+def fit_scale(width: int, height: int, boost: float = 1.0) -> float:
+    base = min(width / DESIGN_SIZE[0], height / DESIGN_SIZE[1])
+    return max(0.7, min(1.5, base * boost))
 
 
 class MainWindow(QMainWindow):
@@ -36,8 +41,11 @@ class MainWindow(QMainWindow):
         self.app = app
         self.scale = 1.0
         self.setWindowTitle("GRE lab · Team 16")
-        self.resize(1440, 900)
-        self.setMinimumSize(1180, 760)
+        screen = app.primaryScreen().availableGeometry()
+        self.resize(min(DESIGN_SIZE[0], round(screen.width() * 0.96)),
+                    min(DESIGN_SIZE[1], round(screen.height() * 0.94)))
+        self.setMinimumSize(960, 620)
+        self.window_scale = fit_scale(self.width(), self.height())
 
         cfg = A.load_config(ROOT / "config.yaml")
         self.page1 = Scenario1Page(load_scenario1(cfg))
@@ -47,16 +55,14 @@ class MainWindow(QMainWindow):
         root.setObjectName("root")
         self.setCentralWidget(root)
         outer = QHBoxLayout(root)
-        outer.setContentsMargins(22, 22, 28, 22)
-        outer.setSpacing(28)
+        self.outer = outer
 
         # ---------------- sidebar
         self.sidebar = QFrame()
         self.sidebar.setObjectName("sidebar")
         self.sidebar.setFixedWidth(250)
         side = QVBoxLayout(self.sidebar)
-        side.setContentsMargins(18, 22, 18, 20)
-        side.setSpacing(8)
+        self.side = side
         self.mascot = Mascot()
         side.addWidget(self.mascot, 0, Qt.AlignmentFlag.AlignHCenter)
         side.addWidget(label("GRE lab", "brand"), 0, Qt.AlignmentFlag.AlignHCenter)
@@ -96,7 +102,7 @@ class MainWindow(QMainWindow):
         self.page1.say.connect(self.speech.setText)
         self.page2.say.connect(self.speech.setText)
 
-        self.apply_scale(1.0)
+        self.apply_scale(self.window_scale)
         QShortcut(QKeySequence("F11"), self, activated=lambda: self.set_presenter(not self.isFullScreen()))
         QShortcut(QKeySequence("Escape"), self, activated=lambda: self.set_presenter(False))
         QShortcut(QKeySequence("Ctrl+1"), self, activated=lambda: self.go_to(0))
@@ -116,7 +122,11 @@ class MainWindow(QMainWindow):
             self.showFullScreen()
         elif not on and self.isFullScreen():
             self.showNormal()
-        self.apply_scale(PRESENTER_SCALE if on else 1.0)
+        if on:
+            screen = self.screen().geometry()
+            self.apply_scale(fit_scale(screen.width(), screen.height(), boost=1.15))
+        else:
+            self.apply_scale(self.window_scale)
 
     def apply_scale(self, scale: float):
         self.scale = scale
@@ -125,6 +135,11 @@ class MainWindow(QMainWindow):
         font.setPixelSize(round(14 * scale))
         self.app.setFont(font)
         self.sidebar.setFixedWidth(round(250 * scale))
+        m = round(22 * scale)
+        self.outer.setContentsMargins(m, m, round(28 * scale), m)
+        self.outer.setSpacing(round(26 * scale))
+        self.side.setContentsMargins(round(18 * scale), m, round(18 * scale), round(20 * scale))
+        self.side.setSpacing(round(8 * scale))
         self.mascot.set_size(round(116 * scale))
         self.page1.apply_scale(scale)
         self.page2.apply_scale(scale)

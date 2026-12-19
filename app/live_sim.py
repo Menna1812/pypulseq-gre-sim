@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import tempfile
 import time
+import traceback
 
 import numpy as np
 from PyQt6.QtCore import QThread, pyqtSignal
@@ -18,7 +19,7 @@ _BRAIN = None
 class LiveSimulation(QThread):
     stage = pyqtSignal(str)
     finished_ok = pyqtSignal(float, object, float)   # angle, image (stored order), seconds
-    failed = pyqtSignal(str)
+    failed = pyqtSignal(str, str)   # short message, full detail
 
     def __init__(self, cfg: dict, angle: float, parent=None):
         super().__init__(parent)
@@ -36,7 +37,9 @@ class LiveSimulation(QThread):
             from recon import reconstruct
             from simulate import export_sequence, simulate_brain
         except Exception as exc:  # MRzero, torch or PyPulseq missing
-            self.failed.emit(f"Live simulation needs PyPulseq, MRzero and torch ({exc.__class__.__name__}: {exc}).")
+            traceback.print_exc()
+            self.failed.emit("Needs torch + MRzero: pip install -r requirements.txt",
+                             f"{exc.__class__.__name__}: {exc}")
             return
         try:
             s1 = self.cfg["scenario1"]
@@ -52,6 +55,8 @@ class LiveSimulation(QThread):
             image = np.abs(reconstruct(kspace))
             self.finished_ok.emit(self.angle, image, time.perf_counter() - start)
         except Exception as exc:
-            self.failed.emit(f"The simulation stopped: {exc.__class__.__name__}: {exc}")
+            traceback.print_exc()
+            self.failed.emit("The simulation stopped (details in the terminal)",
+                             f"{exc.__class__.__name__}: {exc}")
         finally:
             self._tmp.cleanup()

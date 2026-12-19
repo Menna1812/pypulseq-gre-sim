@@ -5,7 +5,7 @@ import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import QEasingCurve, QSize, Qt, QVariantAnimation, pyqtSignal
 from PyQt6.QtGui import QFont, QIcon, QPixmap
-from PyQt6.QtWidgets import (QButtonGroup, QHBoxLayout, QLabel, QPushButton, QSlider, QSpinBox,
+from PyQt6.QtWidgets import (QButtonGroup, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSlider, QSpinBox,
                              QStackedWidget, QToolButton, QVBoxLayout, QWidget)
 
 from .data import Scenario1
@@ -29,7 +29,7 @@ def _plot(title_x: str, title_y: str) -> pg.PlotWidget:
     item.setLabel("bottom", title_x, color=C["ink2"])
     item.setLabel("left", title_y, color=C["ink2"])
     item.setXRange(0, 92, padding=0)
-    plot.setMinimumHeight(190)
+    plot.setMinimumHeight(140)
     return plot
 
 
@@ -49,18 +49,20 @@ class Scenario1Page(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(18)
+        self.root_layout = root
         root.addWidget(label("Scenario 1 · Flip angle and contrast", "h1"))
         root.addWidget(label("Slide the flip angle and watch grey and white matter swap places. "
-                             "Every image is a real PyPulseq + MRzero simulation.", "sub"))
+                             "Every image is a real PyPulseq + MRzero simulation.", "sub", wrap=True))
 
         content = QHBoxLayout()
         content.setSpacing(22)
+        self.content_layout = content
         root.addLayout(content, 1)
 
         # ---------------- left: the brain
         left = Card()
         content.addWidget(left, 5)
-        self.view = ImageView(min_size=340)
+        self.view = ImageView(min_size=220)
         left.body.addWidget(self.view, 1)
         thumbs = QHBoxLayout()
         thumbs.setSpacing(4)
@@ -83,6 +85,7 @@ class Scenario1Page(QWidget):
         # ---------------- right column
         right = QVBoxLayout()
         right.setSpacing(18)
+        self.right_layout = right
         content.addLayout(right, 6)
 
         controls = Card()
@@ -108,7 +111,8 @@ class Scenario1Page(QWidget):
         chips = QHBoxLayout()
         self.contrast_chip = Chip(kind="lav")
         e = data.ernst
-        self.ernst_chip = Chip(f"Ernst angle · WM {e['WM']:.1f}° · GM {e['GM']:.1f}°", "amber")
+        self.ernst_chip = Chip(f"Ernst · WM {e['WM']:.1f}° · GM {e['GM']:.1f}°", "amber")
+        self.ernst_chip.setToolTip("Flip angle where each tissue is brightest")
         chips.addWidget(self.contrast_chip)
         chips.addWidget(self.ernst_chip)
         chips.addStretch(1)
@@ -132,10 +136,12 @@ class Scenario1Page(QWidget):
         self.plot_switch.changed.connect(self._switch_plot)
         legend = QHBoxLayout()
         for t, colour in TISSUE_COLORS.items():
-            dot = QLabel(f'<span style="color:{colour}; font-size:18px;">●</span> {TISSUE_NAMES[t]}')
+            dot = QLabel(f'<span style="color:{colour};">●</span> {t}')
+            dot.setToolTip(TISSUE_NAMES[t])
             dot.setObjectName("hint")
             legend.addWidget(dot)
-        legend.addWidget(label("line = equation · dot = image", "hint"))
+        legend.addSpacing(8)
+        legend.addWidget(label("line = equation · dot = simulated image", "hint"))
         legend.addStretch(1)
         self.legend_row = QWidget()
         self.legend_row.setLayout(legend)
@@ -147,7 +153,7 @@ class Scenario1Page(QWidget):
         live_head = QHBoxLayout()
         live_head.addWidget(label("Try any angle, live", "h2"))
         live_head.addStretch(1)
-        live_head.addWidget(label("runs the real simulation · 128² · FOV 240 mm", "hint"))
+        live_head.addWidget(label("128² · FOV 240 mm", "hint"))
         live.body.addLayout(live_head)
         row = QHBoxLayout()
         row.setSpacing(12)
@@ -162,6 +168,7 @@ class Scenario1Page(QWidget):
         self.run_button.setObjectName("primary")
         self.run_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.run_button.clicked.connect(self._run_live)
+        self.run_button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         row.addWidget(self.run_button)
         self.dots = Dots()
         row.addWidget(self.dots)
@@ -249,15 +256,15 @@ class Scenario1Page(QWidget):
         self.angle_label.setText(f"{angle:g}°")
         cross = self.data.crossover
         if abs(angle - cross) < 3:
-            self.weight_chip.setText("Near the crossover · they look alike")
+            self.weight_chip.setText("Crossover · they look alike")
             self.weight_chip.set_kind("coral")
         elif angle < cross:
-            self.weight_chip.setText("PD-weighted · grey matter brighter")
+            self.weight_chip.setText("PD-weighted · GM brighter")
             self.weight_chip.set_kind("mint")
         else:
-            self.weight_chip.setText("T1-weighted · white matter brighter")
+            self.weight_chip.setText("T1-weighted · WM brighter")
             self.weight_chip.set_kind("lav")
-        self.contrast_chip.setText(f"WM − GM  {difference:+.4f}")
+        self.contrast_chip.setText(f"WM − GM {difference:+.3f}")
 
     def _set_index(self, index: int, animate: bool = True):
         self.index = int(index)
@@ -303,11 +310,13 @@ class Scenario1Page(QWidget):
         self.thumb_group.setExclusive(True)
         self._describe(angle, difference)
         self._glide_to(angle)
-        self.status.setText(f"Done in {seconds:.0f} s. The star on the plot is this new image.")
+        self.status.setText(f"Done in {seconds:.0f} s · stars on the plot")
+        self.status.setToolTip("The stars are the tissue values measured in this new image")
         self.say.emit(f"Here's your {angle:g}° brain!")
 
-    def _live_failed(self, message: str):
+    def _live_failed(self, message: str, detail: str):
         self.status.setText(message)
+        self.status.setToolTip(detail)
         self.say.emit("Oops, the scanner hiccuped.")
 
     def _worker_gone(self):
@@ -328,7 +337,13 @@ class Scenario1Page(QWidget):
                 axis.label.setFont(font)
         for curve in self.curve_items:
             curve.setPen(pg.mkPen(curve.opts["pen"].color(), width=3 * scale))
-        size = round(64 * scale)
+        size = round(54 * scale)
         for button in self.thumbs:
             button.setIconSize(QSize(size, size))
-        self.view.setMinimumSize(round(340 * scale), round(340 * scale))
+        self.view.setMinimumSize(round(220 * scale), round(220 * scale))
+        for plot in (self.signal_plot, self.contrast_plot):
+            plot.setMinimumHeight(round(140 * scale))
+        for layout, gap in ((self.root_layout, 14), (self.content_layout, 20), (self.right_layout, 14)):
+            layout.setSpacing(round(gap * scale))
+        for card in self.findChildren(Card):
+            card.set_scale(scale)

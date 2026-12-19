@@ -28,8 +28,13 @@ class Card(QFrame):
         shadow.setColor(QColor(83, 74, 183, 34))
         self.setGraphicsEffect(shadow)
         self.body = QVBoxLayout(self)
-        self.body.setContentsMargins(padding, padding, padding, padding)
-        self.body.setSpacing(12)
+        self.padding = padding
+        self.set_scale(1.0)
+
+    def set_scale(self, scale: float):
+        pad = round(self.padding * scale)
+        self.body.setContentsMargins(pad, pad, pad, pad)
+        self.body.setSpacing(round(12 * scale))
 
 
 def label(text: str, name: str = "", wrap: bool = False) -> QLabel:
@@ -205,7 +210,7 @@ class BarChart(QWidget):
         self.values = [0.0] * len(labels)
         self._shown = [0.0] * len(labels)
         self._start = [0.0] * len(labels)
-        self.setMinimumHeight(220)
+        self.setMinimumHeight(150)
         self._anim = QVariantAnimation(self, startValue=0.0, endValue=1.0, duration=650)
         self._anim.setEasingCurve(QEasingCurve.Type.OutBack)
         self._anim.valueChanged.connect(self._step)
